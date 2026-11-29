@@ -670,9 +670,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!videoPlayerModal) return;
     if (modalVideoTitle) modalVideoTitle.textContent = title || 'YouTube Video';
     if (modalVideoChannel) modalVideoChannel.textContent = channel || 'TubeFolio';
+    const modalOpenYoutubeLink = document.getElementById('modalOpenYoutubeLink');
+    if (modalOpenYoutubeLink) {
+      modalOpenYoutubeLink.href = `https://www.youtube.com/watch?v=${videoId}`;
+    }
     if (modalYoutubeIframe) {
       modalYoutubeIframe.referrerPolicy = 'strict-origin-when-cross-origin';
-      modalYoutubeIframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`;
+      modalYoutubeIframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&origin=${encodeURIComponent('https://tubefolio.app')}`;
     }
     videoPlayerModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
