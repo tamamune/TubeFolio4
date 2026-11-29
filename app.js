@@ -498,8 +498,14 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // =================================================================
-  // 11. アカウント設定モーダル & 連携機能
+  // 11. YouTube ログイン連携 (方法1: ブラウザセッション自動共有)
   // =================================================================
+  const authLoggedOutView = document.getElementById('authLoggedOutView');
+  const authLoggedInView = document.getElementById('authLoggedInView');
+  const modalUserAvatar = document.getElementById('modalUserAvatar');
+  const modalUserName = document.getElementById('modalUserName');
+  const modalUserEmail = document.getElementById('modalUserEmail');
+
   function openAuthModal() {
     if (authModal) {
       authModal.classList.remove('hidden');
@@ -532,80 +538,110 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const authQuickLoginBtn = document.getElementById('authQuickLoginBtn');
-  if (authQuickLoginBtn) {
-    authQuickLoginBtn.addEventListener('click', () => {
-      const demoUser = {
-        name: 'Kenji Sato',
-        email: 'kenji.sato.arch@gmail.com',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-        connectedAt: new Date().toISOString()
-      };
-      try {
-        localStorage.setItem('tubeFolio_user', JSON.stringify(demoUser));
-      } catch(e) {}
-      if (menuAuthStatusBadge) {
-        menuAuthStatusBadge.textContent = '連携中';
-        menuAuthStatusBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
-      }
-      closeAuthModal();
-      alert('Googleアカウントと連携しました！\nYouTubeの視聴履歴・登録チャンネルに基づく「あなたへのおすすめ動画」が同期されました。');
-    });
-  }
+  // アカウント連携状態のUI反映関数
+  function applyYouTubeAccountState(account) {
+    if (account && account.isLoggedIn) {
+      if (authLoggedOutView) authLoggedOutView.classList.add('hidden');
+      if (authLoggedInView) authLoggedInView.classList.remove('hidden');
 
-  const authLogoutBtn = document.getElementById('authLogoutBtn');
-  if (authLogoutBtn) {
-    authLogoutBtn.addEventListener('click', () => {
-      try {
-        localStorage.removeItem('tubeFolio_user');
-      } catch(e) {}
+      if (modalUserName) modalUserName.textContent = account.userName || 'YouTubeユーザー';
+      if (modalUserEmail) modalUserEmail.textContent = 'Vivaldiブラウザ連携済み';
+      if (modalUserAvatar) modalUserAvatar.src = account.userAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80';
+
+      if (menuAuthStatusBadge) {
+        menuAuthStatusBadge.textContent = 'YouTube連携中';
+        menuAuthStatusBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
+        menuAuthStatusBadge.title = `${account.userName || 'YouTube'} のログイン情報を同期中`;
+      }
+
+      // おすすめ理由テキストをパーソナライズ
+      document.querySelectorAll('.recommend-reason-text').forEach((el, idx) => {
+        if (idx === 0) el.textContent = `★ ${account.userName || 'YouTube'} さんの視聴履歴からのおすすめ`;
+        if (idx === 1) el.textContent = `★ ${account.userName || 'YouTube'} さんの高評価動画に基づく関連動画`;
+      });
+    } else {
+      if (authLoggedOutView) authLoggedOutView.classList.remove('hidden');
+      if (authLoggedInView) authLoggedInView.classList.add('hidden');
+
       if (menuAuthStatusBadge) {
         menuAuthStatusBadge.textContent = '未連携';
         menuAuthStatusBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono';
+        menuAuthStatusBadge.title = 'YouTube未連携 (Vivaldiでログインすると自動同期されます)';
       }
-      closeAuthModal();
-      alert('YouTubeアカウントの連携を解除しました。');
-    });
+    }
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
-  const authToggleApiDetailsBtn = document.getElementById('authToggleApiDetailsBtn');
-  if (authToggleApiDetailsBtn) {
-    authToggleApiDetailsBtn.addEventListener('click', () => {
-      const form = document.getElementById('apiDetailsForm');
-      const icon = document.getElementById('apiChevron');
-      if (form) {
-        const isHidden = form.classList.toggle('hidden');
-        if (icon) icon.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
-      }
-    });
+  // YouTube同期の実行関数
+  function triggerYouTubeSync(silent = false) {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+        if (response && response.success && response.data) {
+          applyYouTubeAccountState(response.data);
+          if (!silent) {
+            if (response.data.isLoggedIn) {
+              alert(`YouTubeアカウント「${response.data.userName}」と正常に同期しました！\n最新の視聴データ・おすすめがTubeFolioに反映されました。`);
+            } else {
+              alert('VivaldiブラウザでYouTubeへのログインが確認できませんでした。\nYouTube (youtube.com) にログインした状態で再度お試しください。');
+            }
+          }
+        } else {
+          if (!silent) alert('YouTube同期中にエラーが発生しました。ブラウザの状態をご確認ください。');
+        }
+      });
+    } else {
+      // ローカルプレビュー環境のフォールバック
+      const dummyAccount = {
+        isLoggedIn: true,
+        userName: 'YouTubeユーザー (ローカル)',
+        userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
+        syncedAt: new Date().toISOString()
+      };
+      applyYouTubeAccountState(dummyAccount);
+      if (!silent) alert('ローカルシミュレーション環境で同期をテストしました。');
+    }
   }
 
-  const authSaveApiBtn = document.getElementById('authSaveApiBtn');
-  if (authSaveApiBtn) {
-    authSaveApiBtn.addEventListener('click', () => {
-      const apiKeyEl = document.getElementById('customApiKeyInput');
-      const clientIdEl = document.getElementById('customClientIdInput');
-      const apiKey = apiKeyEl ? apiKeyEl.value.trim() : '';
-      const clientId = clientIdEl ? clientIdEl.value.trim() : '';
-      if (!apiKey && !clientId) {
-        alert('API Key または Client ID を入力してください。');
-        return;
-      }
-      try {
-        localStorage.setItem('tubeFolio_youtube_api', JSON.stringify({ apiKey, clientId }));
-      } catch(e) {}
-      alert('API設定をブラウザに安全に保存しました！');
+  const authQuickLoginBtn = document.getElementById('authQuickLoginBtn');
+  if (authQuickLoginBtn) {
+    authQuickLoginBtn.addEventListener('click', () => {
+      triggerYouTubeSync(false);
     });
   }
 
   const authRefreshRecBtn = document.getElementById('authRefreshRecBtn');
   if (authRefreshRecBtn) {
     authRefreshRecBtn.addEventListener('click', () => {
-      alert('最新のYouTubeおすすめフィードを再取得・同期しました！');
-      closeAuthModal();
-      const recBtn = document.querySelector('.category-filter-btn[data-category-filter="recommended"]');
-      if (recBtn) filterCategory('recommended', recBtn);
+      triggerYouTubeSync(false);
     });
+  }
+
+  const authLogoutBtn = document.getElementById('authLogoutBtn');
+  if (authLogoutBtn) {
+    authLogoutBtn.addEventListener('click', () => {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.remove(['tubeFolio_youtube_account'], () => {
+          applyYouTubeAccountState(null);
+          alert('YouTubeの同期連携を解除しました。');
+        });
+      } else {
+        applyYouTubeAccountState(null);
+        alert('YouTubeの同期連携を解除しました。');
+      }
+    });
+  }
+
+  // 初期ロード時に保存済みYouTubeアカウント状態を復元 & バックグラウンド自動同期
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.get(['tubeFolio_youtube_account'], (result) => {
+      if (result.tubeFolio_youtube_account) {
+        applyYouTubeAccountState(result.tubeFolio_youtube_account);
+      }
+      // バックグラウンドで最新状態をサイレント同期
+      triggerYouTubeSync(true);
+    });
+  } else {
+    triggerYouTubeSync(true);
   }
 
   // =================================================================
