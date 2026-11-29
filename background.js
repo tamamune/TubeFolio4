@@ -127,21 +127,34 @@ async function syncYouTubeSession() {
                   avatar = avatarImg.src;
                 }
 
-                // 「登録チャンネル」セクション内のみのチャンネルリンク数を重複排除して取得
+                // 「登録チャンネル」専用セクション (ytd-guide-subscriptions-section-renderer) から登録チャンネル数を取得
                 let count = 0;
-                const sections = document.querySelectorAll('ytd-guide-section-renderer');
-                for (const sec of sections) {
-                  const hasSubHeader = sec.querySelector('a[href="/feed/channels"], a[href="/feed/subscriptions"]');
-                  const titleText = (sec.querySelector('#guide-section-title')?.textContent || '').trim();
-                  if (hasSubHeader || /登録チャンネル|Subscriptions/i.test(titleText)) {
-                    const chLinks = sec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"]');
-                    const uniq = new Set();
-                    chLinks.forEach(a => {
-                      const h = a.getAttribute('href');
-                      if (h) uniq.add(h);
-                    });
-                    count = uniq.size;
-                    break;
+                const subSec = document.querySelector('ytd-guide-subscriptions-section-renderer');
+                if (subSec) {
+                  const chLinks = subSec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
+                  const uniq = new Set();
+                  chLinks.forEach(a => {
+                    const h = (a.getAttribute('href') || '').split('?')[0];
+                    if (h && !h.startsWith('/feed/')) uniq.add(h);
+                  });
+                  count = uniq.size;
+                }
+                // フォールバック: ytd-guide-section-renderer 内の「登録チャンネル」セクションも確認
+                if (count === 0) {
+                  const sections = document.querySelectorAll('ytd-guide-section-renderer');
+                  for (const sec of sections) {
+                    const hasSubHeader = sec.querySelector('a[href="/feed/channels"], a[href="/feed/subscriptions"]');
+                    const titleText = (sec.querySelector('#guide-section-title')?.textContent || '').trim();
+                    if (hasSubHeader || /登録チャンネル|Subscriptions/i.test(titleText)) {
+                      const chLinks = sec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
+                      const uniq = new Set();
+                      chLinks.forEach(a => {
+                        const h = (a.getAttribute('href') || '').split('?')[0];
+                        if (h && !h.startsWith('/feed/')) uniq.add(h);
+                      });
+                      count = uniq.size;
+                      break;
+                    }
                   }
                 }
 
@@ -356,8 +369,8 @@ async function syncYouTubeSession() {
       }
     }
 
-    // 3. 正確な登録チャンネル数の取得 (feed/channels のメインリスト + SAPISIDHASH認証付きページ送り)
-    if (hasLoginCookie) {
+    // 3. タブから登録チャンネル数が取れなかった場合のみ、feed/channels から登録済みチャンネルのみ厳密カウント
+    if (hasLoginCookie && channelsCount === 0) {
       try {
         const chRes = await fetch('https://www.youtube.com/feed/channels', {
           credentials: 'include',
@@ -388,18 +401,26 @@ async function syncYouTubeSession() {
               }
             } catch (e) {}
 
+            function isStrictlySubscribed(renderer) {
+              if (!renderer || typeof renderer !== 'object') return false;
+              const sb = renderer.subscribeButton;
+              if (sb && sb.subscribeButtonRenderer) {
+                return sb.subscribeButtonRenderer.subscribed === true;
+              }
+              if (sb && sb.subscribeButtonViewModel && typeof sb.subscribeButtonViewModel.isSubscribed === 'boolean') {
+                return sb.subscribeButtonViewModel.isSubscribed === true;
+              }
+              return false;
+            }
+
             function collectChannelsAndToken(rootObj) {
               let nextToken = null;
               function walk(node) {
                 if (!node || typeof node !== 'object') return;
                 if (node.channelRenderer && node.channelRenderer.channelId) {
-                  const sb = node.channelRenderer.subscribeButton;
-                  const isSub = sb && sb.subscribeButtonRenderer ? sb.subscribeButtonRenderer.subscribed === true : true;
-                  if (isSub) chIds.add(node.channelRenderer.channelId);
+                  if (isStrictlySubscribed(node.channelRenderer)) chIds.add(node.channelRenderer.channelId);
                 } else if (node.gridChannelRenderer && node.gridChannelRenderer.channelId) {
-                  const sb = node.gridChannelRenderer.subscribeButton;
-                  const isSub = sb && sb.subscribeButtonRenderer ? sb.subscribeButtonRenderer.subscribed === true : true;
-                  if (isSub) chIds.add(node.gridChannelRenderer.channelId);
+                  if (isStrictlySubscribed(node.gridChannelRenderer)) chIds.add(node.gridChannelRenderer.channelId);
                 } else if (node.continuationItemRenderer && !nextToken) {
                   const token = node.continuationItemRenderer.continuationEndpoint &&
                     node.continuationItemRenderer.continuationEndpoint.continuationCommand &&
