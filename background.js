@@ -297,6 +297,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ success: false, error: err.message });
     });
     return true;
+  } else if (request.action === 'SAVE_YOUTUBE_RECOMMENDED_FEED') {
+    // Content Script (YouTubeタブ) から自動抽出された最新おすすめ動画を保存
+    if (request.videos && Array.isArray(request.videos) && request.videos.length > 0) {
+      chrome.storage.local.set({ tubeFolio_real_videos: request.videos }, () => {
+        console.log(`Content Scriptより本物のおすすめ動画 ${request.videos.length} 本を自動同期しました。`);
+      });
+    }
+    sendResponse({ success: true });
+    return true;
   } else if (request.action === 'GET_REAL_VIDEOS') {
     chrome.storage.local.get(['tubeFolio_real_videos'], (res) => {
       sendResponse({ videos: (res && res.tubeFolio_real_videos) || [] });

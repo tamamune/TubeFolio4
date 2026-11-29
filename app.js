@@ -467,8 +467,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   ];
 
-  // 本物YouTube動画初期リスト (実測実データ)
+  // 本物YouTube動画初期リスト (実測実データ：ユーザーのYouTubeおすすめフィード準拠)
   const DEFAULT_REAL_VIDEOS = [
+    {
+      id: 'jg2BN6jBfp8',
+      title: '【抽選でプレゼント】限定文庫カバーサイン会！ ～有隣堂しか知らない世界193～',
+      channel: '有隣堂しか知らない世界',
+      duration: '11:06:29',
+      thumbnail: 'https://i.ytimg.com/vi/jg2BN6jBfp8/hqdefault.jpg',
+      category: 'film',
+      isRecommended: true
+    },
+    {
+      id: 'sKcbqaba83o',
+      title: '三軒茶屋駅の地下通路で会社員の50代男性が殴られ死亡 防犯カメラに肩がぶつかり口論の末...',
+      channel: 'TBS NEWS DIG Powered by JNN',
+      duration: '0:36',
+      thumbnail: 'https://i.ytimg.com/vi/sKcbqaba83o/hqdefault.jpg',
+      category: 'news',
+      isRecommended: true
+    },
+    {
+      id: 'X5YLC4yN9_k',
+      title: '女子高生ミスコン2026 授賞式生配信🎥✨',
+      channel: '女子高生ミスコン・男子高生ミスターコン・JCミスコン公式チャンネル',
+      duration: 'ライブ',
+      thumbnail: 'https://i.ytimg.com/vi/X5YLC4yN9_k/hqdefault.jpg',
+      category: 'music',
+      isRecommended: true
+    },
     {
       id: 'x9M7ghTPaaU',
       title: '東京建築家による7階建てコンパクト住宅、59平方メートル/635平方フィート',
@@ -512,33 +539,6 @@ document.addEventListener('DOMContentLoaded', () => {
       duration: '19:17',
       thumbnail: 'https://i.ytimg.com/vi/CO25BP0yd5A/hqdefault.jpg',
       category: 'nature',
-      isRecommended: true
-    },
-    {
-      id: 'tVbC_8kLdso',
-      title: 'Inside George Nakashima’s Japanese-Style Home & Workshop | Architectural Digest',
-      channel: 'Architectural Digest',
-      duration: '20:13',
-      thumbnail: 'https://i.ytimg.com/vi/tVbC_8kLdso/hqdefault.jpg',
-      category: 'architecture',
-      isRecommended: true
-    },
-    {
-      id: 'UWUlyUM6oXg',
-      title: '日本の家屋解説：ミニマリズム、工芸、そして伝統',
-      channel: 'Journal - History Documentaries',
-      duration: '46:24',
-      thumbnail: 'https://i.ytimg.com/vi/UWUlyUM6oXg/hqdefault.jpg',
-      category: 'architecture',
-      isRecommended: true
-    },
-    {
-      id: '0LwvhM7NFJw',
-      title: '日本を旅しながら設計した建築家のマイホーム（ハウスツアー）',
-      channel: 'The Local Project',
-      duration: '7:52',
-      thumbnail: 'https://i.ytimg.com/vi/0LwvhM7NFJw/hqdefault.jpg',
-      category: 'architecture',
       isRecommended: true
     }
   ];
