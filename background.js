@@ -127,8 +127,23 @@ async function syncYouTubeSession() {
                   avatar = avatarImg.src;
                 }
 
-                const subEntries = document.querySelectorAll('ytd-guide-section-renderer #items ytd-guide-entry-renderer');
-                const count = subEntries ? subEntries.length : 0;
+                // 「登録チャンネル」セクション内のみのチャンネルリンク数を重複排除して取得
+                let count = 0;
+                const sections = document.querySelectorAll('ytd-guide-section-renderer');
+                for (const sec of sections) {
+                  const hasSubHeader = sec.querySelector('a[href="/feed/channels"], a[href="/feed/subscriptions"]');
+                  const titleText = (sec.querySelector('#guide-section-title')?.textContent || '').trim();
+                  if (hasSubHeader || /登録チャンネル|Subscriptions/i.test(titleText)) {
+                    const chLinks = sec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"]');
+                    const uniq = new Set();
+                    chLinks.forEach(a => {
+                      const h = a.getAttribute('href');
+                      if (h) uniq.add(h);
+                    });
+                    count = uniq.size;
+                    break;
+                  }
+                }
 
                 // YouTubeタブのDOMから本物のおすすめ動画カードを抽出 (新旧UI両対応・ショート除外)
                 const cards = document.querySelectorAll('ytd-rich-item-renderer:not(ytd-rich-section-renderer ytd-rich-item-renderer)');
@@ -143,19 +158,46 @@ async function syncYouTubeSession() {
                   const m = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
                   if (!m || tabSeen.has(m[1])) return;
 
-                  const titleEl = card.querySelector('h3 a, a.yt-lockup-metadata-view-model-wiz__title, #video-title, #video-title-link');
-                  const channelEl = card.querySelector('.yt-content-metadata-view-model-wiz__metadata-row a, .yt-content-metadata-view-model-wiz__metadata-row span, ytd-channel-name #text, #channel-name, #byline');
-                  const timeEl = card.querySelector('badge-shape .badge-shape-wiz__text, ytd-thumbnail-overlay-time-status-renderer, #time-status');
-
+                  const titleEl = card.querySelector('h3 a, a.yt-lockup-metadata-view-model-wiz__title, a.yt-lockup-metadata-view-model__title, #video-title, #video-title-link, yt-formatted-string#video-title');
                   const title = titleEl ? (titleEl.textContent || titleEl.getAttribute('title') || '').trim() : '';
                   if (!title) return;
+
+                  let channel = '';
+                  const chEl = card.querySelector('ytd-channel-name #text, #channel-name, ytd-channel-name a, .yt-content-metadata-view-model__metadata-row a, .yt-content-metadata-view-model-wiz__metadata-row a, a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"]');
+                  if (chEl && chEl !== linkEl && chEl !== titleEl) {
+                    channel = (chEl.textContent || '').trim();
+                  }
+                  if (!channel) {
+                    const metaRow = card.querySelector('.yt-content-metadata-view-model__metadata-row, .yt-content-metadata-view-model-wiz__metadata-row, #byline-container, #byline');
+                    if (metaRow) channel = (metaRow.textContent || '').split(/[•·\n]/)[0].trim();
+                  }
+
+                  let duration = '';
+                  const timeCandidates = card.querySelectorAll('badge-shape, yt-thumbnail-badge-view-model, ytd-thumbnail-overlay-time-status-renderer, #time-status, [class*="badge-shape"], span.yt-core-attributed-string');
+                  for (const el of timeCandidates) {
+                    const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (/^(?:\d{1,2}:)?\d{1,2}:\d{2}$/.test(txt) || /^(?:ライブ|LIVE|配信中)$/i.test(txt)) {
+                      duration = txt;
+                      break;
+                    }
+                  }
+                  if (!duration && titleEl) {
+                    const aria = titleEl.getAttribute('aria-label') || linkEl.getAttribute('aria-label') || '';
+                    const hmsMatch = aria.match(/(?:(\d+)\s*時間\s*)?(\d+)\s*分\s*(\d+)\s*秒/);
+                    if (hmsMatch) {
+                      const h = hmsMatch[1] ? `${hmsMatch[1]}:` : '';
+                      const min = hmsMatch[1] ? hmsMatch[2].padStart(2, '0') : hmsMatch[2];
+                      const sec = hmsMatch[3].padStart(2, '0');
+                      duration = `${h}${min}:${sec}`;
+                    }
+                  }
 
                   tabSeen.add(m[1]);
                   videos.push({
                     id: m[1],
                     title: title,
-                    channel: channelEl ? channelEl.textContent.trim() : 'YouTube',
-                    duration: timeEl ? timeEl.textContent.trim() : '',
+                    channel: channel || 'YouTube',
+                    duration: duration,
                     thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`,
                     category: 'recommended',
                     isRecommended: true
@@ -314,6 +356,44 @@ async function syncYouTubeSession() {
       }
     }
 
+    // 3. 正確な登録チャンネル数の取得 (feed/channels から全登録チャンネルをカウント)
+    if (hasLoginCookie) {
+      try {
+        const chRes = await fetch('https://www.youtube.com/feed/channels', {
+          credentials: 'include',
+          headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
+        });
+        const chHtml = await chRes.text();
+        const chPos = chHtml.indexOf('var ytInitialData = ');
+        if (chPos !== -1) {
+          const chEnd = chHtml.indexOf(';</script>', chPos);
+          if (chEnd !== -1) {
+            const chData = JSON.parse(chHtml.substring(chPos + 'var ytInitialData = '.length, chEnd));
+            const chIds = new Set();
+            function countChannels(obj) {
+              if (!obj || typeof obj !== 'object') return;
+              if (obj.channelRenderer && obj.channelRenderer.channelId) {
+                chIds.add(obj.channelRenderer.channelId);
+              } else if (obj.gridChannelRenderer && obj.gridChannelRenderer.channelId) {
+                chIds.add(obj.gridChannelRenderer.channelId);
+              }
+              if (Array.isArray(obj)) {
+                for (let i = 0; i < obj.length; i++) countChannels(obj[i]);
+              } else {
+                for (const k of Object.keys(obj)) countChannels(obj[k]);
+              }
+            }
+            countChannels(chData);
+            if (chIds.size > 0) {
+              channelsCount = chIds.size;
+            }
+          }
+        }
+      } catch (chErr) {
+        console.warn('登録チャンネル数取得エラー:', chErr);
+      }
+    }
+
     const finalName = userName || (hasLoginCookie ? 'YouTube連携ユーザー' : null);
     const finalEmail = userEmail || (hasLoginCookie ? 'Vivaldiブラウザ同期中' : null);
 
@@ -322,7 +402,7 @@ async function syncYouTubeSession() {
       userName: finalName,
       userEmail: finalEmail,
       userAvatar: userAvatar || (hasLoginCookie ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80' : null),
-      channelsCount: channelsCount > 0 ? channelsCount : (hasLoginCookie ? 16 : 0),
+      channelsCount: channelsCount,
       syncedAt: new Date().toISOString()
     };
 

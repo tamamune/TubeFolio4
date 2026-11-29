@@ -22,18 +22,49 @@ function extractHomeVideos() {
       const m = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
       if (!m || seen.has(m[1])) return;
 
-      const titleEl = card.querySelector('h3 a, a.yt-lockup-metadata-view-model-wiz__title, #video-title, #video-title-link, yt-formatted-string#video-title');
-      const channelEl = card.querySelector('.yt-content-metadata-view-model-wiz__metadata-row a, .yt-content-metadata-view-model-wiz__metadata-row span, ytd-channel-name #text, #channel-name, ytd-channel-name a, #byline');
-      const timeEl = card.querySelector('badge-shape .badge-shape-wiz__text, ytd-thumbnail-overlay-time-status-renderer, #time-status');
+      const titleEl = card.querySelector('h3 a, a.yt-lockup-metadata-view-model-wiz__title, a.yt-lockup-metadata-view-model__title, #video-title, #video-title-link, yt-formatted-string#video-title');
       const imgEl = card.querySelector('img.yt-core-image, a#thumbnail img');
 
       const vid = m[1];
       const title = titleEl ? (titleEl.textContent || titleEl.getAttribute('title') || '').trim() : '';
       if (!title) return;
 
+      // 本物のチャンネル名を抽出 (新旧UI両対応)
+      let channel = '';
+      const chEl = card.querySelector('ytd-channel-name #text, #channel-name, ytd-channel-name a, .yt-content-metadata-view-model__metadata-row a, .yt-content-metadata-view-model-wiz__metadata-row a, a[href^="/@"], a[href^="/channel/"], a[href^="/c/"], a[href^="/user/"]');
+      if (chEl && chEl !== linkEl && chEl !== titleEl) {
+        channel = (chEl.textContent || '').trim();
+      }
+      if (!channel) {
+        const metaRow = card.querySelector('.yt-content-metadata-view-model__metadata-row, .yt-content-metadata-view-model-wiz__metadata-row, #byline-container, #byline');
+        if (metaRow) {
+          channel = (metaRow.textContent || '').split(/[•·\n]/)[0].trim();
+        }
+      }
+
+      // 本物の再生時間 (またはライブ表示) を抽出
+      let duration = '';
+      const timeCandidates = card.querySelectorAll('badge-shape, yt-thumbnail-badge-view-model, ytd-thumbnail-overlay-time-status-renderer, #time-status, [class*="badge-shape"], span.yt-core-attributed-string');
+      for (const el of timeCandidates) {
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (/^(?:\d{1,2}:)?\d{1,2}:\d{2}$/.test(txt) || /^(?:ライブ|LIVE|配信中)$/i.test(txt)) {
+          duration = txt;
+          break;
+        }
+      }
+      // aria-label からのフォールバック抽出 (例: "12 分 34 秒" -> "12:34")
+      if (!duration && titleEl) {
+        const aria = titleEl.getAttribute('aria-label') || linkEl.getAttribute('aria-label') || '';
+        const hmsMatch = aria.match(/(?:(\d+)\s*時間\s*)?(\d+)\s*分\s*(\d+)\s*秒/);
+        if (hmsMatch) {
+          const h = hmsMatch[1] ? `${hmsMatch[1]}:` : '';
+          const min = hmsMatch[1] ? hmsMatch[2].padStart(2, '0') : hmsMatch[2];
+          const sec = hmsMatch[3].padStart(2, '0');
+          duration = `${h}${min}:${sec}`;
+        }
+      }
+
       seen.add(vid);
-      const channel = (channelEl ? (channelEl.textContent || '') : 'YouTube').trim();
-      const duration = (timeEl ? (timeEl.textContent || '') : '').trim();
       let thumbnail = imgEl ? (imgEl.src || '') : '';
       if (!thumbnail || thumbnail.startsWith('data:')) {
         thumbnail = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;

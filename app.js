@@ -585,7 +585,7 @@ document.addEventListener('DOMContentLoaded', () => {
                onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'" 
                alt="${v.title}" 
                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-          <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur text-[10px] font-mono text-white tracking-wider">${v.duration || '10:00'}</span>
+          ${v.duration ? `<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur text-[10px] font-mono text-white tracking-wider">${v.duration}</span>` : ''}
           <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
             <div class="w-10 h-10 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
               <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
