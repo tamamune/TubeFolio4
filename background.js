@@ -356,7 +356,7 @@ async function syncYouTubeSession() {
       }
     }
 
-    // 3. 正確な登録チャンネル数の取得 (feed/channels から登録済みチャンネルのみ＆ページ送り対応でカウント)
+    // 3. 正確な登録チャンネル数の取得 (feed/channels のメインリスト + SAPISIDHASH認証付きページ送り)
     if (hasLoginCookie) {
       try {
         const chRes = await fetch('https://www.youtube.com/feed/channels', {
@@ -373,36 +373,33 @@ async function syncYouTubeSession() {
             const clientVerMatch = chHtml.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
             const chIds = new Set();
 
-            function isSubscribedChannel(renderer) {
-              if (!renderer) return false;
-              const sb = renderer.subscribeButton;
-              if (sb && sb.subscribeButtonRenderer) {
-                return sb.subscribeButtonRenderer.subscribed === true;
+            // SAPISID Cookie から YouTube API 認証用 SAPISIDHASH を生成
+            let authHeader = '';
+            try {
+              const sapisidCookie =
+                (await chrome.cookies.get({ url: 'https://www.youtube.com', name: 'SAPISID' })) ||
+                (await chrome.cookies.get({ url: 'https://www.youtube.com', name: '__Secure-3PAPISID' }));
+              if (sapisidCookie && sapisidCookie.value) {
+                const ts = Math.floor(Date.now() / 1000);
+                const input = `${ts} ${sapisidCookie.value} https://www.youtube.com`;
+                const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(input));
+                const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+                authHeader = `SAPISIDHASH ${ts}_${hex}`;
               }
-              if (sb && sb.subscribeButtonViewModel) {
-                if (typeof sb.subscribeButtonViewModel.isSubscribed === 'boolean') {
-                  return sb.subscribeButtonViewModel.isSubscribed;
-                }
-              }
-              // feed/channels のメインリスト内には通知トグルボタンが付く
-              if (renderer.subscriptionNotificationToggleButtonRenderer || (sb && sb.subscribeButtonRenderer && sb.subscribeButtonRenderer.notificationPreferenceButton)) {
-                return true;
-              }
-              return false;
-            }
+            } catch (e) {}
 
-            function collectChannelsAndToken(obj) {
+            function collectChannelsAndToken(rootObj) {
               let nextToken = null;
               function walk(node) {
                 if (!node || typeof node !== 'object') return;
                 if (node.channelRenderer && node.channelRenderer.channelId) {
-                  if (isSubscribedChannel(node.channelRenderer)) {
-                    chIds.add(node.channelRenderer.channelId);
-                  }
+                  const sb = node.channelRenderer.subscribeButton;
+                  const isSub = sb && sb.subscribeButtonRenderer ? sb.subscribeButtonRenderer.subscribed === true : true;
+                  if (isSub) chIds.add(node.channelRenderer.channelId);
                 } else if (node.gridChannelRenderer && node.gridChannelRenderer.channelId) {
-                  if (isSubscribedChannel(node.gridChannelRenderer)) {
-                    chIds.add(node.gridChannelRenderer.channelId);
-                  }
+                  const sb = node.gridChannelRenderer.subscribeButton;
+                  const isSub = sb && sb.subscribeButtonRenderer ? sb.subscribeButtonRenderer.subscribed === true : true;
+                  if (isSub) chIds.add(node.gridChannelRenderer.channelId);
                 } else if (node.continuationItemRenderer && !nextToken) {
                   const token = node.continuationItemRenderer.continuationEndpoint &&
                     node.continuationItemRenderer.continuationEndpoint.continuationCommand &&
@@ -415,18 +412,35 @@ async function syncYouTubeSession() {
                   for (const k of Object.keys(node)) walk(node[k]);
                 }
               }
-              walk(obj);
+              walk(rootObj);
               return nextToken;
             }
 
-            let token = collectChannelsAndToken(chData);
+            // メインの登録チャンネルリスト (sectionListRenderer.contents[0]) のみを対象にする
+            let mainSection = chData;
+            try {
+              const tabs = chData.contents && chData.contents.twoColumnBrowseResultsRenderer && chData.contents.twoColumnBrowseResultsRenderer.tabs;
+              const activeTab = Array.isArray(tabs) ? (tabs.find(t => t.tabRenderer && t.tabRenderer.selected) || tabs[0]) : null;
+              const secContents = activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content && activeTab.tabRenderer.content.sectionListRenderer && activeTab.tabRenderer.content.sectionListRenderer.contents;
+              if (Array.isArray(secContents) && secContents[0]) {
+                mainSection = secContents[0];
+              }
+            } catch (e) {}
+
+            let token = collectChannelsAndToken(mainSection);
             let pageCount = 0;
-            while (token && apiKeyMatch && pageCount < 10) {
+            while (token && apiKeyMatch && pageCount < 15) {
               pageCount++;
+              const reqHeaders = {
+                'Content-Type': 'application/json',
+                'X-Origin': 'https://www.youtube.com'
+              };
+              if (authHeader) reqHeaders['Authorization'] = authHeader;
+
               const nextRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${apiKeyMatch[1]}`, {
                 method: 'POST',
                 credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
+                headers: reqHeaders,
                 body: JSON.stringify({
                   context: {
                     client: {
@@ -446,6 +460,7 @@ async function syncYouTubeSession() {
             if (chIds.size > 0) {
               channelsCount = chIds.size;
             }
+            console.log(`登録チャンネル数集計: 初回+ページ送り${pageCount}回 -> 計 ${channelsCount} チャンネル`);
           }
         }
       } catch (chErr) {
