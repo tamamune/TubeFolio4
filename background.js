@@ -87,105 +87,111 @@ async function syncYouTubeSession() {
     const realVideos = [];
     const seenIds = new Set();
 
-    // 1. 開いているYouTubeタブからの直接リアルタイム抽出
+    // 1. 開いているYouTubeタブからの直接リアルタイム抽出 (ホームタブを最優先)
     try {
       const ytTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" }).catch(() => []);
-      if (ytTabs && ytTabs.length > 0 && ytTabs[0].id) {
-        const results = await chrome.scripting.executeScript({
-          target: { tabId: ytTabs[0].id },
-          func: () => {
-            try {
-              let name = '';
-              let email = '';
-              let avatar = '';
+      if (ytTabs && ytTabs.length > 0) {
+        // YouTubeホーム画面を開いているタブを優先的に選択
+        const targetTab = ytTabs.find(t => t.url && /^https?:\/\/(www\.)?youtube\.com\/?(\?.*)?$/.test(t.url)) || ytTabs[0];
+        if (targetTab && targetTab.id) {
+          const results = await chrome.scripting.executeScript({
+            target: { tabId: targetTab.id },
+            func: () => {
+              try {
+                let name = '';
+                let email = '';
+                let avatar = '';
 
-              const avatarBtn = document.querySelector('#avatar-btn, button#avatar-btn');
-              const label = avatarBtn ? (avatarBtn.getAttribute('aria-label') || '') : '';
+                const avatarBtn = document.querySelector('#avatar-btn, button#avatar-btn');
+                const label = avatarBtn ? (avatarBtn.getAttribute('aria-label') || '') : '';
 
-              const googleMatch = label.match(/Google\s*(?:アカウント|Account)[:：]\s*([^(]+)(?:\(([^)]+)\))?/i);
-              if (googleMatch) {
-                name = googleMatch[1].trim();
-                if (googleMatch[2]) email = googleMatch[2].trim();
-              } else {
-                const loginMatch = label.match(/(.+?)\s*(?:としてログイン中|as\s+login)/i);
-                if (loginMatch) {
-                  name = loginMatch[1].replace(/^.*?アバター[。、\s]*/i, '').trim();
-                }
-              }
-
-              if (window.ytcfg && typeof window.ytcfg.get === 'function') {
-                if (!name) name = window.ytcfg.get('USER_NAME') || '';
-                const handle = window.ytcfg.get('USER_HANDLE') || '';
-                if (handle && !email) email = handle;
-              }
-
-              const avatarImg = document.querySelector('#avatar-btn img, ytd-topbar-menu-button-renderer #img');
-              if (avatarImg && avatarImg.src) {
-                avatar = avatarImg.src;
-              }
-
-              const subEntries = document.querySelectorAll('ytd-guide-section-renderer #items ytd-guide-entry-renderer');
-              const count = subEntries ? subEntries.length : 0;
-
-              // YouTubeタブのDOMから本物の動画カードを抽出
-              const cards = document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer');
-              const videos = [];
-              const tabSeen = new Set();
-
-              cards.forEach(card => {
-                if (videos.length >= 12) return;
-                const titleEl = card.querySelector('#video-title, #video-title-link');
-                const channelEl = card.querySelector('#channel-name, ytd-channel-name, #byline');
-                const linkEl = card.querySelector('a#thumbnail, a#video-title-link');
-                const timeEl = card.querySelector('ytd-thumbnail-overlay-time-status-renderer, #time-status');
-
-                if (titleEl && linkEl) {
-                  const href = linkEl.getAttribute('href') || '';
-                  const m = href.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
-                  if (m && !tabSeen.has(m[1])) {
-                    tabSeen.add(m[1]);
-                    videos.push({
-                      id: m[1],
-                      title: titleEl.textContent.trim(),
-                      channel: channelEl ? channelEl.textContent.trim() : 'YouTube Creator',
-                      duration: timeEl ? timeEl.textContent.trim() : '12:00',
-                      thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`,
-                      category: 'architecture',
-                      isRecommended: true
-                    });
+                const googleMatch = label.match(/Google\s*(?:アカウント|Account)[:：]\s*([^(]+)(?:\(([^)]+)\))?/i);
+                if (googleMatch) {
+                  name = googleMatch[1].trim();
+                  if (googleMatch[2]) email = googleMatch[2].trim();
+                } else {
+                  const loginMatch = label.match(/(.+?)\s*(?:としてログイン中|as\s+login)/i);
+                  if (loginMatch) {
+                    name = loginMatch[1].replace(/^.*?アバター[。、\s]*/i, '').trim();
                   }
                 }
-              });
 
-              return { name, email, avatar, count, videos };
-            } catch (e) {
-              return null;
-            }
-          }
-        }).catch(() => null);
+                if (window.ytcfg && typeof window.ytcfg.get === 'function') {
+                  if (!name) name = window.ytcfg.get('USER_NAME') || '';
+                  const handle = window.ytcfg.get('USER_HANDLE') || '';
+                  if (handle && !email) email = handle;
+                }
 
-        if (results && results[0] && results[0].result) {
-          const res = results[0].result;
-          if (res.name) userName = res.name;
-          if (res.email) userEmail = res.email;
-          if (res.avatar) userAvatar = res.avatar;
-          if (res.count > 0) channelsCount = res.count;
-          if (res.videos && res.videos.length > 0) {
-            res.videos.forEach(v => {
-              if (!seenIds.has(v.id)) {
-                seenIds.add(v.id);
-                realVideos.push(v);
+                const avatarImg = document.querySelector('#avatar-btn img, ytd-topbar-menu-button-renderer #img');
+                if (avatarImg && avatarImg.src) {
+                  avatar = avatarImg.src;
+                }
+
+                const subEntries = document.querySelectorAll('ytd-guide-section-renderer #items ytd-guide-entry-renderer');
+                const count = subEntries ? subEntries.length : 0;
+
+                // YouTubeタブのDOMから本物のおすすめ動画カードを抽出 (新旧UI両対応・ショート除外)
+                const cards = document.querySelectorAll('ytd-rich-item-renderer:not(ytd-rich-section-renderer ytd-rich-item-renderer)');
+                const videos = [];
+                const tabSeen = new Set();
+
+                cards.forEach(card => {
+                  if (videos.length >= 24) return;
+                  const linkEl = card.querySelector('a[href*="/watch?v="]');
+                  if (!linkEl) return;
+                  const href = linkEl.getAttribute('href') || '';
+                  const m = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+                  if (!m || tabSeen.has(m[1])) return;
+
+                  const titleEl = card.querySelector('h3 a, a.yt-lockup-metadata-view-model-wiz__title, #video-title, #video-title-link');
+                  const channelEl = card.querySelector('.yt-content-metadata-view-model-wiz__metadata-row a, .yt-content-metadata-view-model-wiz__metadata-row span, ytd-channel-name #text, #channel-name, #byline');
+                  const timeEl = card.querySelector('badge-shape .badge-shape-wiz__text, ytd-thumbnail-overlay-time-status-renderer, #time-status');
+
+                  const title = titleEl ? (titleEl.textContent || titleEl.getAttribute('title') || '').trim() : '';
+                  if (!title) return;
+
+                  tabSeen.add(m[1]);
+                  videos.push({
+                    id: m[1],
+                    title: title,
+                    channel: channelEl ? channelEl.textContent.trim() : 'YouTube',
+                    duration: timeEl ? timeEl.textContent.trim() : '',
+                    thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`,
+                    category: 'recommended',
+                    isRecommended: true
+                  });
+                });
+
+                return { name, email, avatar, count, videos };
+              } catch (e) {
+                return null;
               }
-            });
+            }
+          }).catch(() => null);
+
+          if (results && results[0] && results[0].result) {
+            const res = results[0].result;
+            if (res.name) userName = res.name;
+            if (res.email) userEmail = res.email;
+            if (res.avatar) userAvatar = res.avatar;
+            if (res.count > 0) channelsCount = res.count;
+            if (res.videos && res.videos.length > 0) {
+              res.videos.forEach(v => {
+                if (!seenIds.has(v.id)) {
+                  seenIds.add(v.id);
+                  realVideos.push(v);
+                }
+              });
+            }
           }
         }
       }
     } catch (tabErr) {}
 
-    // 2. 本物YouTube動画のバックグラウンド取得 (実証済みJSON解析)
+    // 2. ユーザーのYouTubeホーム画面 (https://www.youtube.com/) から直接おすすめ動画を抽出
     if (realVideos.length < 8) {
       try {
-        const fetchUrl = 'https://www.youtube.com/results?search_query=architecture+japan+design+cinematic';
+        const fetchUrl = 'https://www.youtube.com/';
         const response = await fetch(fetchUrl, {
           credentials: 'include',
           headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
@@ -205,7 +211,7 @@ async function syncYouTubeSession() {
           }
         }
 
-        // ytInitialData から本物の videoRenderer を再帰抽出
+        // ytInitialData から lockupViewModel (新UI) および videoRenderer (旧UI) を再帰抽出
         const pos = html.indexOf('var ytInitialData = ');
         if (pos !== -1) {
           const endScript = html.indexOf(';</script>', pos);
@@ -214,8 +220,49 @@ async function syncYouTubeSession() {
             const data = JSON.parse(jsonStr);
 
             function extractVideos(obj) {
-              if (!obj || typeof obj !== 'object' || realVideos.length >= 12) return;
-              if (obj.videoRenderer) {
+              if (!obj || typeof obj !== 'object' || realVideos.length >= 24) return;
+
+              // 新UI: lockupViewModel の抽出 (通常動画のみ・ショートやプレイリスト除外)
+              if (obj.lockupViewModel && obj.lockupViewModel.contentId) {
+                const lv = obj.lockupViewModel;
+                const vid = lv.contentId;
+                const ctype = lv.contentType || '';
+                if (/^[a-zA-Z0-9_-]{11}$/.test(vid) && (!ctype || ctype === 'LOCKUP_CONTENT_TYPE_VIDEO') && !seenIds.has(vid)) {
+                  const meta = lv.metadata && lv.metadata.lockupMetadataViewModel;
+                  const title = meta && meta.title && meta.title.content ? meta.title.content.trim() : '';
+                  let channel = '';
+                  const rows = meta && meta.metadata && meta.metadata.contentMetadataViewModel && meta.metadata.contentMetadataViewModel.metadataRows;
+                  if (Array.isArray(rows) && rows.length > 0 && rows[0].metadataParts && rows[0].metadataParts[0] && rows[0].metadataParts[0].text) {
+                    channel = rows[0].metadataParts[0].text.content || '';
+                  }
+                  let dur = '';
+                  const overlays = lv.contentImage && lv.contentImage.thumbnailViewModel && lv.contentImage.thumbnailViewModel.overlays;
+                  if (Array.isArray(overlays)) {
+                    for (const ov of overlays) {
+                      const badges = ov.thumbnailBottomOverlayViewModel && ov.thumbnailBottomOverlayViewModel.badges;
+                      if (Array.isArray(badges) && badges[0] && badges[0].thumbnailBadgeViewModel && badges[0].thumbnailBadgeViewModel.text) {
+                        dur = badges[0].thumbnailBadgeViewModel.text;
+                        break;
+                      }
+                    }
+                  }
+                  if (title) {
+                    seenIds.add(vid);
+                    realVideos.push({
+                      id: vid,
+                      title: title,
+                      channel: channel || 'YouTube',
+                      duration: dur || '',
+                      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                      category: 'recommended',
+                      isRecommended: true
+                    });
+                  }
+                }
+              }
+
+              // 旧UI: videoRenderer の抽出
+              if (obj.videoRenderer && obj.videoRenderer.videoId) {
                 const vr = obj.videoRenderer;
                 const vid = vr.videoId;
                 let title = '';
@@ -228,29 +275,32 @@ async function syncYouTubeSession() {
                 if (chObj && Array.isArray(chObj.runs) && chObj.runs[0]) {
                   channel = chObj.runs[0].text;
                 }
-                const dur = (vr.lengthText && vr.lengthText.simpleText) || '10:00';
+                const dur = (vr.lengthText && vr.lengthText.simpleText) || '';
 
                 if (vid && title && !seenIds.has(vid)) {
                   seenIds.add(vid);
                   realVideos.push({
                     id: vid,
                     title: title,
-                    channel: channel || 'YouTube Creator',
+                    channel: channel || 'YouTube',
                     duration: dur,
                     thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-                    category: 'architecture',
+                    category: 'recommended',
                     isRecommended: true
                   });
                 }
               }
+
+              // ショート動画棚などはスキップして通常のフィードのみ巡回
               if (Array.isArray(obj)) {
                 for (let i = 0; i < obj.length; i++) {
-                  if (realVideos.length >= 12) break;
+                  if (realVideos.length >= 24) break;
                   extractVideos(obj[i]);
                 }
               } else {
                 for (const key of Object.keys(obj)) {
-                  if (realVideos.length >= 12) break;
+                  if (realVideos.length >= 24) break;
+                  if (key === 'richSectionRenderer' || key === 'reelShelfRenderer' || key === 'shortsLockupViewModel') continue;
                   extractVideos(obj[key]);
                 }
               }
@@ -260,7 +310,7 @@ async function syncYouTubeSession() {
           }
         }
       } catch (fetchErr) {
-        console.warn('本物動画fetchエラー:', fetchErr);
+        console.warn('YouTubeホームおすすめ取得エラー:', fetchErr);
       }
     }
 
@@ -276,12 +326,13 @@ async function syncYouTubeSession() {
       syncedAt: new Date().toISOString()
     };
 
-    await chrome.storage.local.set({
-      tubeFolio_youtube_account: accountData,
-      tubeFolio_real_videos: realVideos
-    }).catch(() => {});
+    const storagePayload = { tubeFolio_youtube_account: accountData };
+    if (realVideos.length > 0) {
+      storagePayload.tubeFolio_real_videos = realVideos;
+    }
+    await chrome.storage.local.set(storagePayload).catch(() => {});
 
-    console.log(`YouTube同期完了: アカウント=${accountData.userName}, 本物動画数=${realVideos.length}`);
+    console.log(`YouTube同期完了: アカウント=${accountData.userName}, 本物おすすめ動画数=${realVideos.length}`);
     return { account: accountData, videos: realVideos };
   } catch (err) {
     return { isLoggedIn: false, error: err.message, videos: [] };

@@ -949,13 +949,17 @@ document.addEventListener('DOMContentLoaded', () => {
       if (result && result.tubeFolio_youtube_account) {
         applyYouTubeAccountState(result.tubeFolio_youtube_account);
       }
-      if (result && result.tubeFolio_real_videos && result.tubeFolio_real_videos.length > 0) {
-        currentRealVideos = result.tubeFolio_real_videos;
+      // 旧検索キャッシュ (category: 'architecture' のみ) は無視し、本物のおすすめフィードのみ復元
+      if (result && Array.isArray(result.tubeFolio_real_videos) && result.tubeFolio_real_videos.length > 0) {
+        const isLegacySearchCache = result.tubeFolio_real_videos.every(v => v.category === 'architecture');
+        if (!isLegacySearchCache) {
+          currentRealVideos = result.tubeFolio_real_videos;
+        }
       }
       // モードに応じた一覧描画 (デフォルト: 本物データ)
       applyDataMode(currentDataMode, false);
 
-      // バックグラウンドで最新のYouTube動画＆アカウントを同期
+      // バックグラウンドで最新のYouTubeホームおすすめ動画＆アカウントを同期
       if (chrome.runtime && chrome.runtime.sendMessage) {
         chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
           if (response && response.success) {
@@ -970,6 +974,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
     });
+
+    // YouTubeタブ側 (content_yt.js) 等で最新おすすめ動画が更新されたら即座に画面へ反映
+    if (chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === 'local' && changes.tubeFolio_real_videos && Array.isArray(changes.tubeFolio_real_videos.newValue) && changes.tubeFolio_real_videos.newValue.length > 0) {
+          currentRealVideos = changes.tubeFolio_real_videos.newValue;
+          if (currentDataMode === 'real') {
+            renderVideoList(currentRealVideos, true);
+          }
+        }
+      });
+    }
   } else {
     applyDataMode(currentDataMode, false);
   }
