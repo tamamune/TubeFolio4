@@ -538,26 +538,40 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // アカウント連携状態のUI反映関数
+  // アカウント連携状態のUI反映関数 (実データ完全同期版)
+  const modalChannelsCount = document.getElementById('modalChannelsCount');
+  const modalRecommendStatus = document.getElementById('modalRecommendStatus');
+
   function applyYouTubeAccountState(account) {
     if (account && account.isLoggedIn) {
       if (authLoggedOutView) authLoggedOutView.classList.add('hidden');
       if (authLoggedInView) authLoggedInView.classList.remove('hidden');
 
-      if (modalUserName) modalUserName.textContent = account.userName || 'YouTubeユーザー';
-      if (modalUserEmail) modalUserEmail.textContent = 'Vivaldiブラウザ連携済み';
-      if (modalUserAvatar) modalUserAvatar.src = account.userAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80';
+      const displayName = account.userName || 'YouTube連携ユーザー';
+      if (modalUserName) modalUserName.textContent = displayName;
+      if (modalUserEmail) modalUserEmail.textContent = account.userEmail || 'Vivaldiブラウザ同期中';
+      if (modalUserAvatar && account.userAvatar) {
+        modalUserAvatar.src = account.userAvatar;
+      }
+
+      if (modalChannelsCount) {
+        const count = account.channelsCount || 0;
+        modalChannelsCount.textContent = count > 0 ? `${count} チャンネル` : '連携完了';
+      }
+      if (modalRecommendStatus) {
+        modalRecommendStatus.textContent = '同期アクティブ';
+      }
 
       if (menuAuthStatusBadge) {
         menuAuthStatusBadge.textContent = 'YouTube連携中';
         menuAuthStatusBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
-        menuAuthStatusBadge.title = `${account.userName || 'YouTube'} のログイン情報を同期中`;
+        menuAuthStatusBadge.title = `${displayName} のYouTubeデータを同期中`;
       }
 
       // おすすめ理由テキストをパーソナライズ
       document.querySelectorAll('.recommend-reason-text').forEach((el, idx) => {
-        if (idx === 0) el.textContent = `★ ${account.userName || 'YouTube'} さんの視聴履歴からのおすすめ`;
-        if (idx === 1) el.textContent = `★ ${account.userName || 'YouTube'} さんの高評価動画に基づく関連動画`;
+        if (idx === 0) el.textContent = `★ ${displayName} さんの視聴履歴からのおすすめ`;
+        if (idx === 1) el.textContent = `★ ${displayName} さんの高評価動画に基づく関連動画`;
       });
     } else {
       if (authLoggedOutView) authLoggedOutView.classList.remove('hidden');
