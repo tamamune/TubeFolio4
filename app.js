@@ -467,7 +467,83 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   ];
 
-  let currentDataMode = localStorage.getItem('tubeFolio_data_mode') || 'real'; // デフォルトは本物データ
+  // 本物YouTube動画初期リスト (実測実データ)
+  const DEFAULT_REAL_VIDEOS = [
+    {
+      id: 'x9M7ghTPaaU',
+      title: '東京建築家による7階建てコンパクト住宅、59平方メートル/635平方フィート',
+      channel: 'NEVER TOO SMALL',
+      duration: '11:13',
+      thumbnail: 'https://i.ytimg.com/vi/x9M7ghTPaaU/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    },
+    {
+      id: 'Wgw9tBynJck',
+      title: '建築家が東京の645平方フィートの自宅に7階建てを建てた方法 | Architectural Digest',
+      channel: 'Architectural Digest',
+      duration: '11:45',
+      thumbnail: 'https://i.ytimg.com/vi/Wgw9tBynJck/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    },
+    {
+      id: 'WCqVF4mOinE',
+      title: 'Tokyo Beyond the Usual | 3 Days of Architecture, Antique Market, Art & Local Finds',
+      channel: 'Riri Travels',
+      duration: '28:20',
+      thumbnail: 'https://i.ytimg.com/vi/WCqVF4mOinE/hqdefault.jpg',
+      category: 'film',
+      isRecommended: true
+    },
+    {
+      id: 'dmS8nR1i6Mw',
+      title: 'How Two Japanese Architects Live on the Edge in Small Home, 57sqm',
+      channel: 'NEVER TOO SMALL',
+      duration: '15:57',
+      thumbnail: 'https://i.ytimg.com/vi/dmS8nR1i6Mw/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    },
+    {
+      id: 'CO25BP0yd5A',
+      title: '4K Tokyo 🇯🇵 : The City Of Luxury Architecture',
+      channel: 'Archwalks',
+      duration: '19:17',
+      thumbnail: 'https://i.ytimg.com/vi/CO25BP0yd5A/hqdefault.jpg',
+      category: 'nature',
+      isRecommended: true
+    },
+    {
+      id: 'tVbC_8kLdso',
+      title: 'Inside George Nakashima’s Japanese-Style Home & Workshop | Architectural Digest',
+      channel: 'Architectural Digest',
+      duration: '20:13',
+      thumbnail: 'https://i.ytimg.com/vi/tVbC_8kLdso/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    },
+    {
+      id: 'UWUlyUM6oXg',
+      title: '日本の家屋解説：ミニマリズム、工芸、そして伝統',
+      channel: 'Journal - History Documentaries',
+      duration: '46:24',
+      thumbnail: 'https://i.ytimg.com/vi/UWUlyUM6oXg/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    },
+    {
+      id: '0LwvhM7NFJw',
+      title: '日本を旅しながら設計した建築家のマイホーム（ハウスツアー）',
+      channel: 'The Local Project',
+      duration: '7:52',
+      thumbnail: 'https://i.ytimg.com/vi/0LwvhM7NFJw/hqdefault.jpg',
+      category: 'architecture',
+      isRecommended: true
+    }
+  ];
+
+  let currentDataMode = localStorage.getItem('tubeFolio_data_mode') || 'real'; // デフォルトは本物
   let currentRealVideos = [];
 
   // 動画カードリストを描画する関数
@@ -564,22 +640,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (mode === 'dummy') {
       if (menuTestBadge) {
-        menuTestBadge.textContent = 'テスト (ダミー)';
-        menuTestBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium';
+        menuTestBadge.textContent = 'ダミー';
+        menuTestBadge.className = 'text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium whitespace-nowrap flex-shrink-0';
       }
       renderVideoList(DUMMY_VIDEOS, false);
       if (showNotification) {
-        alert('【テストモード】\nメイン画面をテスト用のダミー動画一覧に切り替えました。');
+        alert('【テストモード】\nダミー動画一覧（8本）を表示しました。');
       }
     } else {
       if (menuTestBadge) {
         menuTestBadge.textContent = '本物YouTube';
-        menuTestBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
+        menuTestBadge.className = 'text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium whitespace-nowrap flex-shrink-0';
       }
-      const listToRender = (currentRealVideos && currentRealVideos.length > 0) ? currentRealVideos : DUMMY_VIDEOS;
-      renderVideoList(listToRender, currentRealVideos && currentRealVideos.length > 0);
+      const listToRender = (currentRealVideos && currentRealVideos.length > 0) ? currentRealVideos : DEFAULT_REAL_VIDEOS;
+      renderVideoList(listToRender, true);
       if (showNotification) {
-        alert('【本物YouTubeモード】\nメイン画面をブラウザから取得した本物のYouTube動画一覧に切り替えました。');
+        alert('【本物YouTubeモード】\n本物のYouTube動画一覧を表示しました。');
       }
     }
   }

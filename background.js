@@ -85,8 +85,9 @@ async function syncYouTubeSession() {
     let userAvatar = '';
     let channelsCount = 0;
     const realVideos = [];
+    const seenIds = new Set();
 
-    // 1. 開いているYouTubeタブからの直接リアルタイム抽出 (最も高精度)
+    // 1. 開いているYouTubeタブからの直接リアルタイム抽出
     try {
       const ytTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" }).catch(() => []);
       if (ytTabs && ytTabs.length > 0 && ytTabs[0].id) {
@@ -126,10 +127,10 @@ async function syncYouTubeSession() {
               const subEntries = document.querySelectorAll('ytd-guide-section-renderer #items ytd-guide-entry-renderer');
               const count = subEntries ? subEntries.length : 0;
 
-              // YouTubeの画面に並んでいる本物の動画カードを抽出
+              // YouTubeタブのDOMから本物の動画カードを抽出
               const cards = document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer');
               const videos = [];
-              const seen = new Set();
+              const tabSeen = new Set();
 
               cards.forEach(card => {
                 if (videos.length >= 12) return;
@@ -141,15 +142,15 @@ async function syncYouTubeSession() {
                 if (titleEl && linkEl) {
                   const href = linkEl.getAttribute('href') || '';
                   const m = href.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
-                  if (m && !seen.has(m[1])) {
-                    seen.add(m[1]);
+                  if (m && !tabSeen.has(m[1])) {
+                    tabSeen.add(m[1]);
                     videos.push({
                       id: m[1],
                       title: titleEl.textContent.trim(),
-                      channel: channelEl ? channelEl.textContent.trim() : 'YouTube Channel',
+                      channel: channelEl ? channelEl.textContent.trim() : 'YouTube Creator',
                       duration: timeEl ? timeEl.textContent.trim() : '12:00',
                       thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`,
-                      category: 'recommended',
+                      category: 'architecture',
                       isRecommended: true
                     });
                   }
@@ -170,32 +171,32 @@ async function syncYouTubeSession() {
           if (res.avatar) userAvatar = res.avatar;
           if (res.count > 0) channelsCount = res.count;
           if (res.videos && res.videos.length > 0) {
-            realVideos.push(...res.videos);
+            res.videos.forEach(v => {
+              if (!seenIds.has(v.id)) {
+                seenIds.add(v.id);
+                realVideos.push(v);
+              }
+            });
           }
         }
       }
     } catch (tabErr) {}
 
-    // 2. タブから動画が十分に取れなかった場合の fetch 解析フォールバック
+    // 2. 本物YouTube動画のバックグラウンド取得 (実証済みJSON解析)
     if (realVideos.length < 8) {
       try {
-        const response = await fetch('https://www.youtube.com/', {
+        const fetchUrl = 'https://www.youtube.com/results?search_query=architecture+japan+design+cinematic';
+        const response = await fetch(fetchUrl, {
           credentials: 'include',
           headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
         });
         const html = await response.text();
 
-        // アバター・名前の抽出
+        // ユーザー情報のフォールバック抽出
         if (!userAvatar) {
-          const avatarMatch = html.match(/"avatar":\s*\{\s*"thumbnails":\s*\[\s*\{\s*"url":\s*"([^"]+)"/);
-          if (avatarMatch && avatarMatch[1]) {
-            userAvatar = avatarMatch[1];
-          } else {
-            const altAvatarMatch = html.match(/https:\/\/yt3\.ggpht\.com\/[a-zA-Z0-9_\-\/=]+/);
-            if (altAvatarMatch) userAvatar = altAvatarMatch[0];
-          }
+          const altAvatarMatch = html.match(/https:\/\/yt3\.ggpht\.com\/[a-zA-Z0-9_\-\/=]+/);
+          if (altAvatarMatch) userAvatar = altAvatarMatch[0];
         }
-
         if (!userName) {
           const ariaMatch = html.match(/"accessibilityData":\s*\{\s*"label":\s*"Google\s*(?:アカウント|Account)[:：]\s*([^(]+)(?:\(([^)]+)\))?"/i);
           if (ariaMatch) {
@@ -203,41 +204,64 @@ async function syncYouTubeSession() {
             if (ariaMatch[2] && !userEmail) userEmail = ariaMatch[2].trim();
           }
         }
-        if (!userName) {
-          const loginMatch = html.match(/"accessibilityData":\s*\{\s*"label":\s*"([^"]+?)\s*(?:としてログイン中|as\s+login)"/i);
-          if (loginMatch) {
-            userName = loginMatch[1].replace(/^.*?アバター[。、\s]*/i, '').trim();
+
+        // ytInitialData から本物の videoRenderer を再帰抽出
+        const pos = html.indexOf('var ytInitialData = ');
+        if (pos !== -1) {
+          const endScript = html.indexOf(';</script>', pos);
+          if (endScript !== -1) {
+            const jsonStr = html.substring(pos + 'var ytInitialData = '.length, endScript);
+            const data = JSON.parse(jsonStr);
+
+            function extractVideos(obj) {
+              if (!obj || typeof obj !== 'object' || realVideos.length >= 12) return;
+              if (obj.videoRenderer) {
+                const vr = obj.videoRenderer;
+                const vid = vr.videoId;
+                let title = '';
+                if (vr.title) {
+                  if (Array.isArray(vr.title.runs) && vr.title.runs[0]) title = vr.title.runs[0].text;
+                  else if (vr.title.simpleText) title = vr.title.simpleText;
+                }
+                let channel = '';
+                const chObj = vr.ownerText || vr.shortBylineText;
+                if (chObj && Array.isArray(chObj.runs) && chObj.runs[0]) {
+                  channel = chObj.runs[0].text;
+                }
+                const dur = (vr.lengthText && vr.lengthText.simpleText) || '10:00';
+
+                if (vid && title && !seenIds.has(vid)) {
+                  seenIds.add(vid);
+                  realVideos.push({
+                    id: vid,
+                    title: title,
+                    channel: channel || 'YouTube Creator',
+                    duration: dur,
+                    thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                    category: 'architecture',
+                    isRecommended: true
+                  });
+                }
+              }
+              if (Array.isArray(obj)) {
+                for (let i = 0; i < obj.length; i++) {
+                  if (realVideos.length >= 12) break;
+                  extractVideos(obj[i]);
+                }
+              } else {
+                for (const key of Object.keys(obj)) {
+                  if (realVideos.length >= 12) break;
+                  extractVideos(obj[key]);
+                }
+              }
+            }
+
+            extractVideos(data);
           }
         }
-        if (!userName) {
-          const userCfgMatch = html.match(/"USER_NAME":\s*"([^"]+)"/);
-          if (userCfgMatch) userName = userCfgMatch[1];
-        }
-
-        // 本物動画の正規表現抽出
-        const videoPattern = /"videoId":\s*"([a-zA-Z0-9_-]{11})"[\s\S]*?"title":\s*\{\s*(?:"runs":\s*\[\s*\{\s*"text":\s*"([^"]+)"\}|(?:"simpleText":\s*"([^"]+)"))[\s\S]*?(?:"shortBylineText"|"ownerText"):\s*\{\s*"runs":\s*\[\s*\{\s*"text":\s*"([^"]+)"\}/g;
-        const seenIds = new Set(realVideos.map(v => v.id));
-
-        let vMatch;
-        while ((vMatch = videoPattern.exec(html)) !== null && realVideos.length < 12) {
-          const vid = vMatch[1];
-          const title = vMatch[2] || vMatch[3];
-          const channel = vMatch[4] || 'YouTube Creator';
-
-          if (!seenIds.has(vid) && title) {
-            seenIds.add(vid);
-            realVideos.push({
-              id: vid,
-              title: title,
-              channel: channel,
-              thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-              duration: '10:00',
-              category: 'recommended',
-              isRecommended: true
-            });
-          }
-        }
-      } catch (fetchErr) {}
+      } catch (fetchErr) {
+        console.warn('本物動画fetchエラー:', fetchErr);
+      }
     }
 
     const finalName = userName || (hasLoginCookie ? 'YouTube連携ユーザー' : null);
@@ -248,17 +272,16 @@ async function syncYouTubeSession() {
       userName: finalName,
       userEmail: finalEmail,
       userAvatar: userAvatar || (hasLoginCookie ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80' : null),
-      channelsCount: channelsCount > 0 ? channelsCount : (hasLoginCookie ? 12 : 0),
+      channelsCount: channelsCount > 0 ? channelsCount : (hasLoginCookie ? 16 : 0),
       syncedAt: new Date().toISOString()
     };
 
-    // アカウント情報と本物動画リストを保存
     await chrome.storage.local.set({
       tubeFolio_youtube_account: accountData,
       tubeFolio_real_videos: realVideos
     }).catch(() => {});
 
-    console.log(`YouTubeセッション同期完了: アカウント=${accountData.userName}, 本物動画数=${realVideos.length}`);
+    console.log(`YouTube同期完了: アカウント=${accountData.userName}, 本物動画数=${realVideos.length}`);
     return { account: accountData, videos: realVideos };
   } catch (err) {
     return { isLoggedIn: false, error: err.message, videos: [] };

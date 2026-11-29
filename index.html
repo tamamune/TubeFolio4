@@ -454,63 +454,71 @@
         <!-- =============================================================== -->
         <div 
           id="titleSettingsMenu" 
-          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-60 bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-2 z-50 text-left text-stone-800 dark:text-stone-100"
+          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-[280px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-2 z-50 text-left text-stone-800 dark:text-stone-100"
         >
           <div class="space-y-1 font-sans">
             <!-- 1. テーマ切り替え -->
             <button 
               id="menuThemeToggleBtn" 
-              class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100"
+              class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100"
             >
-              <span id="menuThemeIconContainer" class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors">
-                <svg id="menuThemeIconSvg" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
-                </svg>
-              </span>
-              <span class="flex-1">テーマ切り替え</span>
-              <span id="menuThemeBadge" class="text-[11px] text-stone-400 font-sans">Dark</span>
+              <div class="flex items-center gap-3 min-w-0">
+                <span id="menuThemeIconContainer" class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
+                  <svg id="menuThemeIconSvg" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                  </svg>
+                </span>
+                <span class="whitespace-nowrap">テーマ切り替え</span>
+              </div>
+              <span id="menuThemeBadge" class="text-[11px] text-stone-400 font-sans flex-shrink-0">Dark</span>
             </button>
 
             <!-- 2. 環境設定 -->
-            <a href="#settings" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-stone-800 dark:text-stone-100">
-              <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors">
-                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
-                  <circle cx="12" cy="12" r="3"/>
-                </svg>
-              </span>
-              <span class="flex-1">環境設定</span>
-              <span class="text-[11px] text-stone-400 font-sans tracking-wide">⌘,</span>
+            <a href="#settings" class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-stone-800 dark:text-stone-100">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
+                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </span>
+                <span class="whitespace-nowrap">環境設定</span>
+              </div>
+              <span class="text-[11px] text-stone-400 font-sans tracking-wide flex-shrink-0">⌘,</span>
             </a>
 
             <!-- 区切り線 -->
             <div class="my-1 border-t border-stone-100 dark:border-stone-800"></div>
 
             <!-- 3. アカウント設定 (モーダル起動) -->
-            <button id="menuAccountSettingBtn" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors">
-                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-                  <circle cx="12" cy="7" r="4"/>
-                </svg>
-              </span>
-              <span class="flex-1">アカウント設定</span>
-              <span id="menuAuthStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono">未連携</span>
+            <button id="menuAccountSettingBtn" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
+                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                  </svg>
+                </span>
+                <span class="whitespace-nowrap">アカウント設定</span>
+              </div>
+              <span id="menuAuthStatusBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap flex-shrink-0">未連携</span>
             </button>
 
             <!-- 4. テスト用ダミーデータ切り替えボタン -->
-            <button id="menuTestDummyBtn" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors">
-                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 2v7.31"/>
-                  <path d="M14 9.3V2"/>
-                  <path d="M8.5 2h7"/>
-                  <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
-                  <path d="M5.52 16h12.96"/>
-                </svg>
-              </span>
-              <span class="flex-1">テスト（ダミー切替）</span>
-              <span id="menuTestBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium">本物</span>
+            <button id="menuTestDummyBtn" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
+                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 2v7.31"/>
+                    <path d="M14 9.3V2"/>
+                    <path d="M8.5 2h7"/>
+                    <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
+                    <path d="M5.52 16h12.96"/>
+                  </svg>
+                </span>
+                <span class="whitespace-nowrap">テスト（ダミー切替）</span>
+              </div>
+              <span id="menuTestBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium whitespace-nowrap flex-shrink-0">本物</span>
             </button>
           </div>
         </div>
