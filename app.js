@@ -644,9 +644,6 @@ document.addEventListener('DOMContentLoaded', () => {
         menuTestBadge.className = 'text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium whitespace-nowrap flex-shrink-0';
       }
       renderVideoList(DUMMY_VIDEOS, false);
-      if (showNotification) {
-        alert('【テストモード】\nダミー動画一覧（8本）を表示しました。');
-      }
     } else {
       if (menuTestBadge) {
         menuTestBadge.textContent = '本物YouTube';
@@ -654,9 +651,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const listToRender = (currentRealVideos && currentRealVideos.length > 0) ? currentRealVideos : DEFAULT_REAL_VIDEOS;
       renderVideoList(listToRender, true);
-      if (showNotification) {
-        alert('【本物YouTubeモード】\n本物のYouTube動画一覧を表示しました。');
-      }
     }
   }
 
