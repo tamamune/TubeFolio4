@@ -1,0 +1,6 @@
+# 一時ファイル・キャッシュ
+.agents/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

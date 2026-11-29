@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "TubeFolio - YouTube Curation & Library",
+  "version": "1.0.3",
+  "description": "Vivaldi対応の洗練されたミニマルなYouTube動画視聴・管理・レコメンド拡張機能",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "TubeFolio を新しいタブで開く"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "contextMenus"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data:;"
+  }
+}
