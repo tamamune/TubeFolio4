@@ -671,7 +671,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (modalVideoTitle) modalVideoTitle.textContent = title || 'YouTube Video';
     if (modalVideoChannel) modalVideoChannel.textContent = channel || 'TubeFolio';
     if (modalYoutubeIframe) {
-      modalYoutubeIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
+      modalYoutubeIframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      modalYoutubeIframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`;
     }
     videoPlayerModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
