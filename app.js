@@ -43,6 +43,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const authModal = document.getElementById('authModal');
   const authModalCloseBtn = document.getElementById('authModalCloseBtn');
   const menuAccountSettingBtn = document.getElementById('menuAccountSettingBtn');
+  const menuTestDummyBtn = document.getElementById('menuTestDummyBtn');
+  const menuTestBadge = document.getElementById('menuTestBadge');
   const menuAuthStatusBadge = document.getElementById('menuAuthStatusBadge');
 
   // =================================================================
@@ -372,6 +374,226 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // =================================================================
+  // 8.5 本物YouTubeデータ ＆ テスト用ダミーデータ 切り替えレンダリング
+  // =================================================================
+  const DUMMY_VIDEOS = [
+    {
+      id: 'L_LUpnjgPso',
+      title: 'Minimalist Architecture: Sacred Spaces in Silence',
+      channel: 'ArchDaily',
+      category: 'architecture',
+      duration: '24:18',
+      status: 'watched',
+      isRecommended: true,
+      thumbnail: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 建築リサーチからのおすすめ'
+    },
+    {
+      id: 'LXb3EKWsInQ',
+      title: 'Untouched Earth — 4K Wilderness & Cinematography',
+      channel: 'National Cinema',
+      category: 'nature',
+      duration: '18:45',
+      status: 'unwatched',
+      isRecommended: true,
+      thumbnail: 'https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 高評価動画「4K自然」の関連'
+    },
+    {
+      id: 'EngW7tLk6R8',
+      title: 'Rain in Tokyo — Ambient Street Sounds & Visuals',
+      channel: 'Tokyo Narrative Lab',
+      category: 'ambient',
+      duration: '42:10',
+      status: 'playing',
+      isRecommended: false,
+      thumbnail: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=800&q=80',
+      reason: '★ アンビエント・Lo-Fiの最新'
+    },
+    {
+      id: '5qap5aO4i9A',
+      title: 'Nordic Modernist Living — Studio Apartment Philosophy',
+      channel: 'Design Anthology',
+      category: 'architecture',
+      duration: '15:30',
+      status: 'unwatched',
+      isRecommended: true,
+      thumbnail: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 高評価動画「北欧デザイン」の関連動画'
+    },
+    {
+      id: 'M7lc1UVf-VE',
+      title: 'The Art of Film Editing — Rhythm and Visual Language',
+      channel: 'Studio Cine Lab',
+      category: 'film',
+      duration: '16:21',
+      status: 'unwatched',
+      isRecommended: true,
+      thumbnail: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 登録チャンネル: Studio Cine Lab の新着'
+    },
+    {
+      id: 'jfKfPfyJRdk',
+      title: 'Midnight Radio Beats — Lo-Fi Chill Sessions',
+      channel: 'Lofi Records',
+      category: 'ambient',
+      duration: '58:00',
+      status: 'unwatched',
+      isRecommended: false,
+      thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 作業用BGMリコメンド'
+    },
+    {
+      id: 'ysz5S6PUM-U',
+      title: 'Modern Typography in Motion — Visual Design Showcase',
+      channel: 'Typography Now',
+      category: 'design',
+      duration: '08:45',
+      status: 'unwatched',
+      isRecommended: false,
+      thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
+      reason: '★ デザインカテゴリー新着'
+    },
+    {
+      id: 'kJQP7kiw5Fk',
+      title: 'Acoustic Reverberation in Concrete Spaces',
+      channel: 'Acoustic Arch',
+      category: 'architecture',
+      duration: '11:15',
+      status: 'unwatched',
+      isRecommended: true,
+      thumbnail: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=800&q=80',
+      reason: '★ 音響建築のおすすめ'
+    }
+  ];
+
+  let currentDataMode = localStorage.getItem('tubeFolio_data_mode') || 'real'; // デフォルトは本物データ
+  let currentRealVideos = [];
+
+  // 動画カードリストを描画する関数
+  function renderVideoList(videoList, isReal) {
+    const gridContainer = document.querySelector('#viewCinematic .grid');
+    if (!gridContainer) return;
+
+    gridContainer.innerHTML = '';
+
+    videoList.forEach((v, index) => {
+      const card = document.createElement('div');
+      card.className = 'video-grid-card group rounded-xl overflow-hidden border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] hover:shadow-xl transition-all duration-300 cursor-pointer flex flex-col animate-fadeIn';
+      card.setAttribute('data-category', v.category || 'all');
+      card.setAttribute('data-recommended', v.isRecommended ? 'true' : 'false');
+      card.setAttribute('data-status', v.status || 'unwatched');
+      card.setAttribute('data-order', String(index + 1));
+      card.setAttribute('data-video-id', v.id);
+      card.setAttribute('data-title', v.title);
+      card.setAttribute('data-channel', v.channel);
+
+      const statusBadgeHtml = v.status === 'watched' 
+        ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50">視聴済</span>'
+        : (v.status === 'playing'
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 border border-sky-200 dark:border-sky-800/50">再生中</span>'
+          : '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-lenval-surface dark:bg-stone-800 text-stone-500">未視聴</span>');
+
+      const recBadgeHtml = v.isRecommended 
+        ? '<span class="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-amber-500/90 text-white text-[10px] font-semibold tracking-wide flex items-center gap-1 shadow-sm"><i data-lucide="sparkles" class="w-3 h-3"></i>おすすめ</span>'
+        : '';
+
+      const reasonHtml = v.reason 
+        ? `<p class="recommend-reason-text text-[10px] text-amber-700 dark:text-amber-400/90 mt-1 line-clamp-1 font-light">${v.reason}</p>`
+        : (isReal ? `<p class="recommend-reason-text text-[10px] text-amber-700 dark:text-amber-400/90 mt-1 line-clamp-1 font-light">★ YouTubeパーソナライズフィード</p>` : '');
+
+      card.innerHTML = `
+        <div class="relative aspect-video overflow-hidden bg-stone-900">
+          ${recBadgeHtml}
+          <img src="${v.thumbnail}" 
+               onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'" 
+               alt="${v.title}" 
+               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+          <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur text-[10px] font-mono text-white tracking-wider">${v.duration || '10:00'}</span>
+          <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+            <div class="w-10 h-10 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
+              <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
+            </div>
+          </div>
+        </div>
+        <div class="p-4 flex-1 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[10px] uppercase tracking-wider text-lenval-muted dark:text-stone-400 font-medium">${isReal ? 'YouTube Feed' : (v.category || 'Architecture')}</span>
+              ${statusBadgeHtml}
+            </div>
+            <h3 class="font-serif text-base font-semibold leading-snug line-clamp-2 text-lenval-dark dark:text-stone-100 group-hover:underline">
+              ${v.title}
+            </h3>
+            ${reasonHtml}
+          </div>
+          <div class="mt-4 pt-3 border-t border-lenval-border/60 dark:border-stone-800/80 flex items-center justify-between text-xs text-lenval-muted dark:text-stone-400">
+            <span class="truncate max-w-[150px]">${v.channel}</span>
+            <button data-action="bookmark" class="hover:text-black dark:hover:text-white transition-colors" title="ブックマーク">
+              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `;
+
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-action]')) return;
+        openVideoModal(v.id, v.title, v.channel);
+      });
+
+      gridContainer.appendChild(card);
+    });
+
+    // 件数表示の更新
+    const totalCountText = document.querySelector('main > div:nth-child(2) span, main p span');
+    if (totalCountText && totalCountText.textContent.includes('本')) {
+      totalCountText.textContent = `全 ${videoList.length} 本の${isReal ? 'YouTubeおすすめ動画' : '保存動画'}`;
+    }
+
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+      lucide.createIcons();
+    }
+  }
+
+  // データモードの適用 (本物 or テスト用ダミー)
+  function applyDataMode(mode, showNotification = false) {
+    currentDataMode = mode;
+    try {
+      localStorage.setItem('tubeFolio_data_mode', mode);
+    } catch (e) {}
+
+    if (mode === 'dummy') {
+      if (menuTestBadge) {
+        menuTestBadge.textContent = 'テスト (ダミー)';
+        menuTestBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium';
+      }
+      renderVideoList(DUMMY_VIDEOS, false);
+      if (showNotification) {
+        alert('【テストモード】\nメイン画面をテスト用のダミー動画一覧に切り替えました。');
+      }
+    } else {
+      if (menuTestBadge) {
+        menuTestBadge.textContent = '本物YouTube';
+        menuTestBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
+      }
+      const listToRender = (currentRealVideos && currentRealVideos.length > 0) ? currentRealVideos : DUMMY_VIDEOS;
+      renderVideoList(listToRender, currentRealVideos && currentRealVideos.length > 0);
+      if (showNotification) {
+        alert('【本物YouTubeモード】\nメイン画面をブラウザから取得した本物のYouTube動画一覧に切り替えました。');
+      }
+    }
+  }
+
+  // テスト用ダミー切り替えボタンのクリックイベント
+  if (menuTestDummyBtn) {
+    menuTestDummyBtn.addEventListener('click', () => {
+      closeSettingsMenu(true);
+      const nextMode = (currentDataMode === 'real') ? 'dummy' : 'real';
+      applyDataMode(nextMode, true);
+    });
+  }
+
+  // =================================================================
   // 9. YouTube 動画再生モーダル
   // =================================================================
   function openVideoModal(videoId, title, channel) {
@@ -645,17 +867,35 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 初期ロード時に保存済みYouTubeアカウント状態を復元 & バックグラウンド自動同期
+  // 初期ロード時に本物動画データ ＆ YouTubeアカウント状態を復元 & バックグラウンド自動同期
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['tubeFolio_youtube_account'], (result) => {
-      if (result.tubeFolio_youtube_account) {
+    chrome.storage.local.get(['tubeFolio_youtube_account', 'tubeFolio_real_videos'], (result) => {
+      if (result && result.tubeFolio_youtube_account) {
         applyYouTubeAccountState(result.tubeFolio_youtube_account);
       }
-      // バックグラウンドで最新状態をサイレント同期
-      triggerYouTubeSync(true);
+      if (result && result.tubeFolio_real_videos && result.tubeFolio_real_videos.length > 0) {
+        currentRealVideos = result.tubeFolio_real_videos;
+      }
+      // モードに応じた一覧描画 (デフォルト: 本物データ)
+      applyDataMode(currentDataMode, false);
+
+      // バックグラウンドで最新のYouTube動画＆アカウントを同期
+      if (chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+          if (response && response.success) {
+            if (response.data) applyYouTubeAccountState(response.data);
+            if (response.videos && response.videos.length > 0) {
+              currentRealVideos = response.videos;
+              if (currentDataMode === 'real') {
+                renderVideoList(currentRealVideos, true);
+              }
+            }
+          }
+        });
+      }
     });
   } else {
-    triggerYouTubeSync(true);
+    applyDataMode(currentDataMode, false);
   }
 
   // =================================================================

@@ -1,9 +1,8 @@
 // =================================================================
-// TubeFolio - Background Service Worker (Manifest V3 - Hot Reload Edition)
+// TubeFolio - Background Service Worker (Manifest V3 - Real Data & Hot Reload)
 // =================================================================
 
 // 1. 拡張機能再起動時の自動タブオープン処理
-// (アイコンクリックで chrome.runtime.reload() された後に最新コードでタブを展開)
 chrome.storage.local.get(['tubeFolio_open_after_reload'], (result) => {
   if (result && result.tubeFolio_open_after_reload) {
     chrome.storage.local.remove(['tubeFolio_open_after_reload']).catch(() => {});
@@ -21,16 +20,11 @@ chrome.runtime.onInstalled.addListener(() => {
         title: 'TubeFolio にこのYouTube動画を保存',
         contexts: ['link', 'page']
       }, () => {
-        if (chrome.runtime.lastError) {
-          // 重複等のエラーを安全に無視
-        }
+        if (chrome.runtime.lastError) {}
       });
     });
-  } catch (e) {
-    console.warn('Context menu error safely handled:', e);
-  }
+  } catch (e) {}
 
-  // 初期化時にバックグラウンドで安全にYouTube状態を同期
   syncYouTubeSession().catch(() => {});
   console.log('TubeFolio extension reloaded & ready.');
 });
@@ -40,18 +34,13 @@ chrome.runtime.onInstalled.addListener(() => {
 // =================================================================
 chrome.action.onClicked.addListener(async () => {
   try {
-    // リロード完了後にタブを開くためのフラグをセット
     await chrome.storage.local.set({ tubeFolio_open_after_reload: true });
-    // 拡張機能自身を自動リロード (vivaldi://extensions の更新ボタンと同等)
     chrome.runtime.reload();
   } catch (err) {
-    // 万一 reload が呼べない環境の場合の直接フォールバック
-    console.warn('Reload fallback:', err);
     openOrRefreshTubeFolioTab();
   }
 });
 
-// TubeFolio の全画面タブを開く、または既存タブをリフレッシュして最前面化
 function openOrRefreshTubeFolioTab() {
   const targetUrl = chrome.runtime.getURL('index.html');
 
@@ -64,7 +53,6 @@ function openOrRefreshTubeFolioTab() {
     const existingTab = tabs.find(tab => tab.url && tab.url.startsWith(targetUrl));
 
     if (existingTab && existingTab.id) {
-      // 既存タブがある場合: キャッシュを完全クリアして再読み込み後にアクティブ化
       chrome.tabs.reload(existingTab.id, { bypassCache: true }, () => {
         if (chrome.runtime.lastError) {}
         chrome.tabs.update(existingTab.id, { active: true }, () => {
@@ -77,7 +65,6 @@ function openOrRefreshTubeFolioTab() {
         }
       });
     } else {
-      // 新規タブとして開く
       chrome.tabs.create({ url: 'index.html' }, () => {
         if (chrome.runtime.lastError) {}
       });
@@ -86,32 +73,20 @@ function openOrRefreshTubeFolioTab() {
 }
 
 // =================================================================
-// 4. YouTube ログインセッション自動同期
+// 4. YouTube ログインセッション & 本物動画データ自動同期
 // =================================================================
 async function syncYouTubeSession() {
   try {
     const cookies = await chrome.cookies.getAll({ domain: '.youtube.com' }).catch(() => []);
     const hasLoginCookie = cookies.some(c => c.name === 'LOGIN_INFO' || c.name === 'SAPISID' || c.name === 'SSID');
 
-    if (!hasLoginCookie) {
-      const loggedOutState = {
-        isLoggedIn: false,
-        userName: null,
-        userEmail: null,
-        userAvatar: null,
-        channelsCount: 0,
-        syncedAt: new Date().toISOString()
-      };
-      await chrome.storage.local.set({ tubeFolio_youtube_account: loggedOutState }).catch(() => {});
-      return loggedOutState;
-    }
-
     let userName = '';
     let userEmail = '';
     let userAvatar = '';
     let channelsCount = 0;
+    const realVideos = [];
 
-    // 開いているYouTubeタブからの直接安全抽出
+    // 1. 開いているYouTubeタブからの直接リアルタイム抽出 (最も高精度)
     try {
       const ytTabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" }).catch(() => []);
       if (ytTabs && ytTabs.length > 0 && ytTabs[0].id) {
@@ -151,7 +126,37 @@ async function syncYouTubeSession() {
               const subEntries = document.querySelectorAll('ytd-guide-section-renderer #items ytd-guide-entry-renderer');
               const count = subEntries ? subEntries.length : 0;
 
-              return { name, email, avatar, count };
+              // YouTubeの画面に並んでいる本物の動画カードを抽出
+              const cards = document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer');
+              const videos = [];
+              const seen = new Set();
+
+              cards.forEach(card => {
+                if (videos.length >= 12) return;
+                const titleEl = card.querySelector('#video-title, #video-title-link');
+                const channelEl = card.querySelector('#channel-name, ytd-channel-name, #byline');
+                const linkEl = card.querySelector('a#thumbnail, a#video-title-link');
+                const timeEl = card.querySelector('ytd-thumbnail-overlay-time-status-renderer, #time-status');
+
+                if (titleEl && linkEl) {
+                  const href = linkEl.getAttribute('href') || '';
+                  const m = href.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
+                  if (m && !seen.has(m[1])) {
+                    seen.add(m[1]);
+                    videos.push({
+                      id: m[1],
+                      title: titleEl.textContent.trim(),
+                      channel: channelEl ? channelEl.textContent.trim() : 'YouTube Channel',
+                      duration: timeEl ? timeEl.textContent.trim() : '12:00',
+                      thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`,
+                      category: 'recommended',
+                      isRecommended: true
+                    });
+                  }
+                }
+              });
+
+              return { name, email, avatar, count, videos };
             } catch (e) {
               return null;
             }
@@ -164,12 +169,15 @@ async function syncYouTubeSession() {
           if (res.email) userEmail = res.email;
           if (res.avatar) userAvatar = res.avatar;
           if (res.count > 0) channelsCount = res.count;
+          if (res.videos && res.videos.length > 0) {
+            realVideos.push(...res.videos);
+          }
         }
       }
     } catch (tabErr) {}
 
-    // フォールバック fetch
-    if (!userName || !userAvatar) {
+    // 2. タブから動画が十分に取れなかった場合の fetch 解析フォールバック
+    if (realVideos.length < 8) {
       try {
         const response = await fetch('https://www.youtube.com/', {
           credentials: 'include',
@@ -177,6 +185,7 @@ async function syncYouTubeSession() {
         });
         const html = await response.text();
 
+        // アバター・名前の抽出
         if (!userAvatar) {
           const avatarMatch = html.match(/"avatar":\s*\{\s*"thumbnails":\s*\[\s*\{\s*"url":\s*"([^"]+)"/);
           if (avatarMatch && avatarMatch[1]) {
@@ -204,29 +213,55 @@ async function syncYouTubeSession() {
           const userCfgMatch = html.match(/"USER_NAME":\s*"([^"]+)"/);
           if (userCfgMatch) userName = userCfgMatch[1];
         }
-        if (!userName) {
-          const handleMatch = html.match(/"USER_HANDLE":\s*"(@[^"]+)"/);
-          if (handleMatch) userName = handleMatch[1];
+
+        // 本物動画の正規表現抽出
+        const videoPattern = /"videoId":\s*"([a-zA-Z0-9_-]{11})"[\s\S]*?"title":\s*\{\s*(?:"runs":\s*\[\s*\{\s*"text":\s*"([^"]+)"\}|(?:"simpleText":\s*"([^"]+)"))[\s\S]*?(?:"shortBylineText"|"ownerText"):\s*\{\s*"runs":\s*\[\s*\{\s*"text":\s*"([^"]+)"\}/g;
+        const seenIds = new Set(realVideos.map(v => v.id));
+
+        let vMatch;
+        while ((vMatch = videoPattern.exec(html)) !== null && realVideos.length < 12) {
+          const vid = vMatch[1];
+          const title = vMatch[2] || vMatch[3];
+          const channel = vMatch[4] || 'YouTube Creator';
+
+          if (!seenIds.has(vid) && title) {
+            seenIds.add(vid);
+            realVideos.push({
+              id: vid,
+              title: title,
+              channel: channel,
+              thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+              duration: '10:00',
+              category: 'recommended',
+              isRecommended: true
+            });
+          }
         }
       } catch (fetchErr) {}
     }
 
-    const finalName = userName || 'YouTubeアカウント (連携済み)';
-    const finalEmail = userEmail || 'Vivaldiブラウザ同期中';
+    const finalName = userName || (hasLoginCookie ? 'YouTube連携ユーザー' : null);
+    const finalEmail = userEmail || (hasLoginCookie ? 'Vivaldiブラウザ同期中' : null);
 
     const accountData = {
-      isLoggedIn: true,
+      isLoggedIn: !!hasLoginCookie,
       userName: finalName,
       userEmail: finalEmail,
-      userAvatar: userAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-      channelsCount: channelsCount > 0 ? channelsCount : 12,
+      userAvatar: userAvatar || (hasLoginCookie ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80' : null),
+      channelsCount: channelsCount > 0 ? channelsCount : (hasLoginCookie ? 12 : 0),
       syncedAt: new Date().toISOString()
     };
 
-    await chrome.storage.local.set({ tubeFolio_youtube_account: accountData }).catch(() => {});
-    return accountData;
+    // アカウント情報と本物動画リストを保存
+    await chrome.storage.local.set({
+      tubeFolio_youtube_account: accountData,
+      tubeFolio_real_videos: realVideos
+    }).catch(() => {});
+
+    console.log(`YouTubeセッション同期完了: アカウント=${accountData.userName}, 本物動画数=${realVideos.length}`);
+    return { account: accountData, videos: realVideos };
   } catch (err) {
-    return { isLoggedIn: false, error: err.message };
+    return { isLoggedIn: false, error: err.message, videos: [] };
   }
 }
 
@@ -234,13 +269,17 @@ async function syncYouTubeSession() {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'SYNC_YOUTUBE_SESSION') {
     syncYouTubeSession().then(result => {
-      sendResponse({ success: true, data: result });
+      sendResponse({ success: true, data: result.account, videos: result.videos });
     }).catch(err => {
       sendResponse({ success: false, error: err.message });
     });
     return true;
+  } else if (request.action === 'GET_REAL_VIDEOS') {
+    chrome.storage.local.get(['tubeFolio_real_videos'], (res) => {
+      sendResponse({ videos: (res && res.tubeFolio_real_videos) || [] });
+    });
+    return true;
   } else if (request.action === 'RELOAD_EXTENSION') {
-    // 画面内から拡張機能自身のリロードを要求された場合
     chrome.runtime.reload();
     return true;
   }
