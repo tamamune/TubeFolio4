@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TubeFolio - YouTube Curation & Library",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Vivaldi対応の洗練されたミニマルなYouTube動画視聴・管理・レコメンド拡張機能",
   "icons": {
     "16": "icons/icon16.png",
@@ -13,7 +13,7 @@
       "16": "icons/icon16.png",
       "48": "icons/icon48.png"
     },
-    "default_title": "TubeFolio を新しいタブで開く"
+    "default_title": "TubeFolio を最新状態で開く (自動リロード対応)"
   },
   "permissions": [
     "storage",
