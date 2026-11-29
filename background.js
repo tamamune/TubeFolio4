@@ -143,16 +143,27 @@ async function syncYouTubeSession() {
                         client: { clientName: 'WEB', clientVersion: (chHtml.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] || '2.20261128.00.00' }
                       };
 
-                      // document.cookie から SAPISID 系 Cookie を取得して SAPISIDHASH を生成
-                      let authHeader = '';
-                      const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)/);
-                      if (cookieMatch && cookieMatch[1]) {
+                      // document.cookie から SAPISID 系 Cookie を取得して認証ヘッダを生成
+                      async function buildAuthHeader() {
                         const ts = Math.floor(Date.now() / 1000);
-                        const input = `${ts} ${cookieMatch[1]} https://www.youtube.com`;
-                        const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(input));
-                        const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-                        authHeader = `SAPISIDHASH ${ts}_${hex}`;
+                        const origin = 'https://www.youtube.com';
+                        async function sha1(str) {
+                          const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(str));
+                          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+                        }
+                        const parts = [];
+                        const m0 = document.cookie.match(/(?:^|;\s*)SAPISID=([^;]+)/);
+                        const m1 = document.cookie.match(/(?:^|;\s*)__Secure-1PAPISID=([^;]+)/);
+                        const m3 = document.cookie.match(/(?:^|;\s*)__Secure-3PAPISID=([^;]+)/);
+                        const s0 = (m0 && m0[1]) || (m3 && m3[1]);
+                        if (s0) parts.push(`SAPISIDHASH ${ts}_${await sha1(`${ts} ${s0} ${origin}`)}`);
+                        if (m1 && m1[1]) parts.push(`SAPISID1PHASH ${ts}_${await sha1(`${ts} ${m1[1]} ${origin}`)}`);
+                        if (m3 && m3[1]) parts.push(`SAPISID3PHASH ${ts}_${await sha1(`${ts} ${m3[1]} ${origin}`)}`);
+                        return parts.join(' ');
                       }
+                      const authHeader = await buildAuthHeader();
+                      const sessionIndex = (window.ytcfg && window.ytcfg.get && window.ytcfg.get('SESSION_INDEX')) || '0';
+                      const visitorData = (window.ytcfg && window.ytcfg.get && window.ytcfg.get('VISITOR_DATA')) || '';
 
                       const chIds = new Set();
                       function collectPage(rootObj) {
@@ -167,10 +178,14 @@ async function syncYouTubeSession() {
                               (sb && sb.subscribeButtonViewModel && sb.subscribeButtonViewModel.isSubscribed === false);
                             if (!explicitlyUnsub) chIds.add(r.channelId);
                           }
-                          if (node.continuationItemRenderer && !nextToken) {
-                            const ep = node.continuationItemRenderer.continuationEndpoint;
-                            const tk = ep && ep.continuationCommand && ep.continuationCommand.token;
-                            if (tk) nextToken = tk;
+                          if (!nextToken) {
+                            if (node.continuationItemRenderer) {
+                              const ep = node.continuationItemRenderer.continuationEndpoint;
+                              const tk = ep && ep.continuationCommand && ep.continuationCommand.token;
+                              if (tk) nextToken = tk;
+                            } else if (node.nextContinuationData && node.nextContinuationData.continuation) {
+                              nextToken = node.nextContinuationData.continuation;
+                            }
                           }
                           if (Array.isArray(node)) {
                             for (let i = 0; i < node.length; i++) walk(node[i]);
@@ -182,19 +197,28 @@ async function syncYouTubeSession() {
                         return nextToken;
                       }
 
+                      // sectionListRenderer 全体 (contents[0]だけでなく後続の continuationItemRenderer も含む) を走査
                       let mainSection = chData;
                       try {
                         const tabs = chData.contents && chData.contents.twoColumnBrowseResultsRenderer && chData.contents.twoColumnBrowseResultsRenderer.tabs;
                         const activeTab = Array.isArray(tabs) ? (tabs.find(t => t.tabRenderer && t.tabRenderer.selected) || tabs[0]) : null;
-                        const secContents = activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content && activeTab.tabRenderer.content.sectionListRenderer && activeTab.tabRenderer.content.sectionListRenderer.contents;
-                        if (Array.isArray(secContents) && secContents[0]) mainSection = secContents[0];
+                        if (activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content) {
+                          mainSection = activeTab.tabRenderer.content;
+                        }
                       } catch (e) {}
 
                       let token = collectPage(mainSection);
                       let pageCount = 0;
-                      while (token && apiKey && pageCount < 80) {
+                      const seenTokens = new Set();
+                      while (token && !seenTokens.has(token) && apiKey && pageCount < 80) {
+                        seenTokens.add(token);
                         pageCount++;
-                        const headers = { 'Content-Type': 'application/json', 'X-Origin': 'https://www.youtube.com' };
+                        const headers = {
+                          'Content-Type': 'application/json',
+                          'X-Origin': 'https://www.youtube.com',
+                          'X-Goog-AuthUser': String(sessionIndex)
+                        };
+                        if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
                         if (authHeader) headers['Authorization'] = authHeader;
                         const nextRes = await fetch(`/youtubei/v1/browse?key=${apiKey}`, {
                           method: 'POST',
@@ -472,11 +496,15 @@ async function syncYouTubeSession() {
                   if (isStrictlySubscribed(node.channelRenderer)) chIds.add(node.channelRenderer.channelId);
                 } else if (node.gridChannelRenderer && node.gridChannelRenderer.channelId) {
                   if (isStrictlySubscribed(node.gridChannelRenderer)) chIds.add(node.gridChannelRenderer.channelId);
-                } else if (node.continuationItemRenderer && !nextToken) {
-                  const token = node.continuationItemRenderer.continuationEndpoint &&
-                    node.continuationItemRenderer.continuationEndpoint.continuationCommand &&
-                    node.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
-                  if (token) nextToken = token;
+                } else if (!nextToken) {
+                  if (node.continuationItemRenderer) {
+                    const token = node.continuationItemRenderer.continuationEndpoint &&
+                      node.continuationItemRenderer.continuationEndpoint.continuationCommand &&
+                      node.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
+                    if (token) nextToken = token;
+                  } else if (node.nextContinuationData && node.nextContinuationData.continuation) {
+                    nextToken = node.nextContinuationData.continuation;
+                  }
                 }
                 if (Array.isArray(node)) {
                   for (let i = 0; i < node.length; i++) walk(node[i]);
@@ -488,14 +516,13 @@ async function syncYouTubeSession() {
               return nextToken;
             }
 
-            // メインの登録チャンネルリスト (sectionListRenderer.contents[0]) のみを対象にする
+            // sectionListRenderer 全体 (continuationItemRenderer 含む) を対象にする
             let mainSection = chData;
             try {
               const tabs = chData.contents && chData.contents.twoColumnBrowseResultsRenderer && chData.contents.twoColumnBrowseResultsRenderer.tabs;
               const activeTab = Array.isArray(tabs) ? (tabs.find(t => t.tabRenderer && t.tabRenderer.selected) || tabs[0]) : null;
-              const secContents = activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content && activeTab.tabRenderer.content.sectionListRenderer && activeTab.tabRenderer.content.sectionListRenderer.contents;
-              if (Array.isArray(secContents) && secContents[0]) {
-                mainSection = secContents[0];
+              if (activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content) {
+                mainSection = activeTab.tabRenderer.content;
               }
             } catch (e) {}
 
