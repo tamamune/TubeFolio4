@@ -96,6 +96,7 @@ async function syncYouTubeSession() {
         if (targetTab && targetTab.id) {
           const results = await chrome.scripting.executeScript({
             target: { tabId: targetTab.id },
+            world: 'MAIN',
             func: () => {
               try {
                 let name = '';
@@ -127,33 +128,49 @@ async function syncYouTubeSession() {
                   avatar = avatarImg.src;
                 }
 
-                // 「登録チャンネル」専用セクション (ytd-guide-subscriptions-section-renderer) から登録チャンネル数を取得
+                // 「登録チャンネル」専用セクション (ytd-guide-subscriptions-section-renderer) の Polymer data から折りたたみ内も含めて全件取得
                 let count = 0;
                 const subSec = document.querySelector('ytd-guide-subscriptions-section-renderer');
                 if (subSec) {
-                  const chLinks = subSec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
-                  const uniq = new Set();
-                  chLinks.forEach(a => {
-                    const h = (a.getAttribute('href') || '').split('?')[0];
-                    if (h && !h.startsWith('/feed/')) uniq.add(h);
-                  });
-                  count = uniq.size;
-                }
-                // フォールバック: ytd-guide-section-renderer 内の「登録チャンネル」セクションも確認
-                if (count === 0) {
-                  const sections = document.querySelectorAll('ytd-guide-section-renderer');
-                  for (const sec of sections) {
-                    const hasSubHeader = sec.querySelector('a[href="/feed/channels"], a[href="/feed/subscriptions"]');
-                    const titleText = (sec.querySelector('#guide-section-title')?.textContent || '').trim();
-                    if (hasSubHeader || /登録チャンネル|Subscriptions/i.test(titleText)) {
-                      const chLinks = sec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
-                      const uniq = new Set();
-                      chLinks.forEach(a => {
-                        const h = (a.getAttribute('href') || '').split('?')[0];
-                        if (h && !h.startsWith('/feed/')) uniq.add(h);
-                      });
+                  const dataObj = subSec.data || (subSec.__data && subSec.__data.data);
+                  if (dataObj && Array.isArray(dataObj.items)) {
+                    const uniqIds = new Set();
+                    function collectGuideEntry(entry) {
+                      if (!entry || typeof entry !== 'object') return;
+                      const ge = entry.guideEntryRenderer;
+                      if (ge) {
+                        const url = ge.navigationEndpoint && ge.navigationEndpoint.commandMetadata && ge.navigationEndpoint.commandMetadata.webCommandMetadata && ge.navigationEndpoint.commandMetadata.webCommandMetadata.url;
+                        const browseId = ge.navigationEndpoint && ge.navigationEndpoint.browseEndpoint && ge.navigationEndpoint.browseEndpoint.browseId;
+                        if (url && !url.startsWith('/feed/') && (/^\/(@|channel\/|c\/|user\/)/.test(url) || (browseId && browseId.startsWith('UC')))) {
+                          uniqIds.add(browseId || url);
+                        }
+                      }
+                      const col = entry.guideCollapsibleEntryRenderer;
+                      if (col && Array.isArray(col.expandableItems)) {
+                        col.expandableItems.forEach(collectGuideEntry);
+                      }
+                    }
+                    dataObj.items.forEach(collectGuideEntry);
+                    count = uniqIds.size;
+                  }
+
+                  // dataObj が取れない場合のフォールバック: 表示中の件数 + 「さらに X 件表示」テキストの数値
+                  if (count === 0) {
+                    const chLinks = subSec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
+                    const uniq = new Set();
+                    chLinks.forEach(a => {
+                      const h = (a.getAttribute('href') || '').split('?')[0];
+                      if (h && !h.startsWith('/feed/')) uniq.add(h);
+                    });
+                    const collapsible = subSec.querySelector('ytd-guide-collapsible-entry-renderer');
+                    if (collapsible) {
+                      const colText = (collapsible.textContent || '').trim();
+                      const moreMatch = colText.match(/(\d+)/);
+                      if (moreMatch) {
+                        count = uniq.size + parseInt(moreMatch[1], 10);
+                      }
+                    } else {
                       count = uniq.size;
-                      break;
                     }
                   }
                 }
