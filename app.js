@@ -878,21 +878,41 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
-  // YouTube同期の実行関数
+  // YouTube同期の実行関数 (確認ダイアログなしで即座に同期・反映)
   function triggerYouTubeSync(silent = false) {
+    const refreshBtn = document.getElementById('authRefreshRecBtn');
+    const originalBtnHtml = refreshBtn ? refreshBtn.innerHTML : '';
+    if (!silent && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.innerHTML = '<i data-lucide="refresh-cw" class="w-4 h-4 animate-spin"></i><span>同期中...</span>';
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    }
+
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
       chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
         if (response && response.success && response.data) {
           applyYouTubeAccountState(response.data);
-          if (!silent) {
-            if (response.data.isLoggedIn) {
-              alert(`YouTubeアカウント「${response.data.userName}」と正常に同期しました！\n最新の視聴データ・おすすめがTubeFolioに反映されました。`);
-            } else {
-              alert('VivaldiブラウザでYouTubeへのログインが確認できませんでした。\nYouTube (youtube.com) にログインした状態で再度お試しください。');
+          if (response.videos && response.videos.length > 0) {
+            currentRealVideos = response.videos;
+            if (currentDataMode === 'real') {
+              renderVideoList(currentRealVideos, true);
             }
           }
-        } else {
-          if (!silent) alert('YouTube同期中にエラーが発生しました。ブラウザの状態をご確認ください。');
+        }
+        if (!silent && refreshBtn) {
+          refreshBtn.disabled = false;
+          if (response && response.success && response.data && response.data.isLoggedIn) {
+            refreshBtn.innerHTML = '<i data-lucide="check" class="w-4 h-4 text-emerald-600"></i><span>同期完了</span>';
+          } else {
+            refreshBtn.innerHTML = originalBtnHtml;
+          }
+          if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+          setTimeout(() => {
+            if (refreshBtn) {
+              refreshBtn.innerHTML = originalBtnHtml;
+              if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            }
+          }, 2000);
         }
       });
     } else {
@@ -904,7 +924,10 @@ document.addEventListener('DOMContentLoaded', () => {
         syncedAt: new Date().toISOString()
       };
       applyYouTubeAccountState(dummyAccount);
-      if (!silent) alert('ローカルシミュレーション環境で同期をテストしました。');
+      if (!silent && refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.innerHTML = originalBtnHtml;
+      }
     }
   }
 
