@@ -97,7 +97,7 @@ async function syncYouTubeSession() {
           const results = await chrome.scripting.executeScript({
             target: { tabId: targetTab.id },
             world: 'MAIN',
-            func: () => {
+            func: async () => {
               try {
                 let name = '';
                 let email = '';
@@ -128,52 +128,89 @@ async function syncYouTubeSession() {
                   avatar = avatarImg.src;
                 }
 
-                // 「登録チャンネル」専用セクション (ytd-guide-subscriptions-section-renderer) の Polymer data から折りたたみ内も含めて全件取得
+                // 「登録チャンネル」総数を YouTube 同一オリジンから全ページ取得 (800件以上対応)
                 let count = 0;
-                const subSec = document.querySelector('ytd-guide-subscriptions-section-renderer');
-                if (subSec) {
-                  const dataObj = subSec.data || (subSec.__data && subSec.__data.data);
-                  if (dataObj && Array.isArray(dataObj.items)) {
-                    const uniqIds = new Set();
-                    function collectGuideEntry(entry) {
-                      if (!entry || typeof entry !== 'object') return;
-                      const ge = entry.guideEntryRenderer;
-                      if (ge) {
-                        const url = ge.navigationEndpoint && ge.navigationEndpoint.commandMetadata && ge.navigationEndpoint.commandMetadata.webCommandMetadata && ge.navigationEndpoint.commandMetadata.webCommandMetadata.url;
-                        const browseId = ge.navigationEndpoint && ge.navigationEndpoint.browseEndpoint && ge.navigationEndpoint.browseEndpoint.browseId;
-                        if (url && !url.startsWith('/feed/') && (/^\/(@|channel\/|c\/|user\/)/.test(url) || (browseId && browseId.startsWith('UC')))) {
-                          uniqIds.add(browseId || url);
-                        }
-                      }
-                      const col = entry.guideCollapsibleEntryRenderer;
-                      if (col && Array.isArray(col.expandableItems)) {
-                        col.expandableItems.forEach(collectGuideEntry);
-                      }
-                    }
-                    dataObj.items.forEach(collectGuideEntry);
-                    count = uniqIds.size;
-                  }
+                try {
+                  const chRes = await fetch('/feed/channels', { credentials: 'include' });
+                  const chHtml = await chRes.text();
+                  const chPos = chHtml.indexOf('var ytInitialData = ');
+                  if (chPos !== -1) {
+                    const chEnd = chHtml.indexOf(';</script>', chPos);
+                    if (chEnd !== -1) {
+                      const chData = JSON.parse(chHtml.substring(chPos + 'var ytInitialData = '.length, chEnd));
+                      const apiKey = (window.ytcfg && window.ytcfg.get && window.ytcfg.get('INNERTUBE_API_KEY')) || (chHtml.match(/"INNERTUBE_API_KEY":"([^"]+)"/) || [])[1];
+                      const innertubeCtx = (window.ytcfg && window.ytcfg.get && window.ytcfg.get('INNERTUBE_CONTEXT')) || {
+                        client: { clientName: 'WEB', clientVersion: (chHtml.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] || '2.20261128.00.00' }
+                      };
 
-                  // dataObj が取れない場合のフォールバック: 表示中の件数 + 「さらに X 件表示」テキストの数値
-                  if (count === 0) {
-                    const chLinks = subSec.querySelectorAll('ytd-guide-entry-renderer a[href^="/@"], ytd-guide-entry-renderer a[href^="/channel/"], ytd-guide-entry-renderer a[href^="/c/"], ytd-guide-entry-renderer a[href^="/user/"]');
-                    const uniq = new Set();
-                    chLinks.forEach(a => {
-                      const h = (a.getAttribute('href') || '').split('?')[0];
-                      if (h && !h.startsWith('/feed/')) uniq.add(h);
-                    });
-                    const collapsible = subSec.querySelector('ytd-guide-collapsible-entry-renderer');
-                    if (collapsible) {
-                      const colText = (collapsible.textContent || '').trim();
-                      const moreMatch = colText.match(/(\d+)/);
-                      if (moreMatch) {
-                        count = uniq.size + parseInt(moreMatch[1], 10);
+                      // document.cookie から SAPISID 系 Cookie を取得して SAPISIDHASH を生成
+                      let authHeader = '';
+                      const cookieMatch = document.cookie.match(/(?:^|;\s*)(?:__Secure-3PAPISID|SAPISID)=([^;]+)/);
+                      if (cookieMatch && cookieMatch[1]) {
+                        const ts = Math.floor(Date.now() / 1000);
+                        const input = `${ts} ${cookieMatch[1]} https://www.youtube.com`;
+                        const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(input));
+                        const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+                        authHeader = `SAPISIDHASH ${ts}_${hex}`;
                       }
-                    } else {
-                      count = uniq.size;
+
+                      const chIds = new Set();
+                      function collectPage(rootObj) {
+                        let nextToken = null;
+                        function walk(node) {
+                          if (!node || typeof node !== 'object') return;
+                          const r = node.channelRenderer || node.gridChannelRenderer;
+                          if (r && r.channelId) {
+                            const sb = r.subscribeButton;
+                            const explicitlyUnsub =
+                              (sb && sb.subscribeButtonRenderer && sb.subscribeButtonRenderer.subscribed === false) ||
+                              (sb && sb.subscribeButtonViewModel && sb.subscribeButtonViewModel.isSubscribed === false);
+                            if (!explicitlyUnsub) chIds.add(r.channelId);
+                          }
+                          if (node.continuationItemRenderer && !nextToken) {
+                            const ep = node.continuationItemRenderer.continuationEndpoint;
+                            const tk = ep && ep.continuationCommand && ep.continuationCommand.token;
+                            if (tk) nextToken = tk;
+                          }
+                          if (Array.isArray(node)) {
+                            for (let i = 0; i < node.length; i++) walk(node[i]);
+                          } else {
+                            for (const k of Object.keys(node)) walk(node[k]);
+                          }
+                        }
+                        walk(rootObj);
+                        return nextToken;
+                      }
+
+                      let mainSection = chData;
+                      try {
+                        const tabs = chData.contents && chData.contents.twoColumnBrowseResultsRenderer && chData.contents.twoColumnBrowseResultsRenderer.tabs;
+                        const activeTab = Array.isArray(tabs) ? (tabs.find(t => t.tabRenderer && t.tabRenderer.selected) || tabs[0]) : null;
+                        const secContents = activeTab && activeTab.tabRenderer && activeTab.tabRenderer.content && activeTab.tabRenderer.content.sectionListRenderer && activeTab.tabRenderer.content.sectionListRenderer.contents;
+                        if (Array.isArray(secContents) && secContents[0]) mainSection = secContents[0];
+                      } catch (e) {}
+
+                      let token = collectPage(mainSection);
+                      let pageCount = 0;
+                      while (token && apiKey && pageCount < 80) {
+                        pageCount++;
+                        const headers = { 'Content-Type': 'application/json', 'X-Origin': 'https://www.youtube.com' };
+                        if (authHeader) headers['Authorization'] = authHeader;
+                        const nextRes = await fetch(`/youtubei/v1/browse?key=${apiKey}`, {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers,
+                          body: JSON.stringify({ context: innertubeCtx, continuation: token })
+                        }).catch(() => null);
+                        if (!nextRes || !nextRes.ok) break;
+                        const nextJson = await nextRes.json().catch(() => null);
+                        if (!nextJson) break;
+                        token = collectPage(nextJson);
+                      }
+                      count = chIds.size;
                     }
                   }
-                }
+                } catch (subErr) {}
 
                 // YouTubeタブのDOMから本物のおすすめ動画カードを抽出 (新旧UI両対応・ショート除外)
                 const cards = document.querySelectorAll('ytd-rich-item-renderer:not(ytd-rich-section-renderer ytd-rich-item-renderer)');
@@ -421,13 +458,10 @@ async function syncYouTubeSession() {
             function isStrictlySubscribed(renderer) {
               if (!renderer || typeof renderer !== 'object') return false;
               const sb = renderer.subscribeButton;
-              if (sb && sb.subscribeButtonRenderer) {
-                return sb.subscribeButtonRenderer.subscribed === true;
-              }
-              if (sb && sb.subscribeButtonViewModel && typeof sb.subscribeButtonViewModel.isSubscribed === 'boolean') {
-                return sb.subscribeButtonViewModel.isSubscribed === true;
-              }
-              return false;
+              const explicitlyUnsub =
+                (sb && sb.subscribeButtonRenderer && sb.subscribeButtonRenderer.subscribed === false) ||
+                (sb && sb.subscribeButtonViewModel && sb.subscribeButtonViewModel.isSubscribed === false);
+              return !explicitlyUnsub;
             }
 
             function collectChannelsAndToken(rootObj) {
@@ -467,7 +501,7 @@ async function syncYouTubeSession() {
 
             let token = collectChannelsAndToken(mainSection);
             let pageCount = 0;
-            while (token && apiKeyMatch && pageCount < 15) {
+            while (token && apiKeyMatch && pageCount < 80) {
               pageCount++;
               const reqHeaders = {
                 'Content-Type': 'application/json',
