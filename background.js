@@ -356,7 +356,7 @@ async function syncYouTubeSession() {
       }
     }
 
-    // 3. 正確な登録チャンネル数の取得 (feed/channels から全登録チャンネルをカウント)
+    // 3. 正確な登録チャンネル数の取得 (feed/channels から登録済みチャンネルのみ＆ページ送り対応でカウント)
     if (hasLoginCookie) {
       try {
         const chRes = await fetch('https://www.youtube.com/feed/channels', {
@@ -369,21 +369,80 @@ async function syncYouTubeSession() {
           const chEnd = chHtml.indexOf(';</script>', chPos);
           if (chEnd !== -1) {
             const chData = JSON.parse(chHtml.substring(chPos + 'var ytInitialData = '.length, chEnd));
+            const apiKeyMatch = chHtml.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+            const clientVerMatch = chHtml.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
             const chIds = new Set();
-            function countChannels(obj) {
-              if (!obj || typeof obj !== 'object') return;
-              if (obj.channelRenderer && obj.channelRenderer.channelId) {
-                chIds.add(obj.channelRenderer.channelId);
-              } else if (obj.gridChannelRenderer && obj.gridChannelRenderer.channelId) {
-                chIds.add(obj.gridChannelRenderer.channelId);
+
+            function isSubscribedChannel(renderer) {
+              if (!renderer) return false;
+              const sb = renderer.subscribeButton;
+              if (sb && sb.subscribeButtonRenderer) {
+                return sb.subscribeButtonRenderer.subscribed === true;
               }
-              if (Array.isArray(obj)) {
-                for (let i = 0; i < obj.length; i++) countChannels(obj[i]);
-              } else {
-                for (const k of Object.keys(obj)) countChannels(obj[k]);
+              if (sb && sb.subscribeButtonViewModel) {
+                if (typeof sb.subscribeButtonViewModel.isSubscribed === 'boolean') {
+                  return sb.subscribeButtonViewModel.isSubscribed;
+                }
               }
+              // feed/channels のメインリスト内には通知トグルボタンが付く
+              if (renderer.subscriptionNotificationToggleButtonRenderer || (sb && sb.subscribeButtonRenderer && sb.subscribeButtonRenderer.notificationPreferenceButton)) {
+                return true;
+              }
+              return false;
             }
-            countChannels(chData);
+
+            function collectChannelsAndToken(obj) {
+              let nextToken = null;
+              function walk(node) {
+                if (!node || typeof node !== 'object') return;
+                if (node.channelRenderer && node.channelRenderer.channelId) {
+                  if (isSubscribedChannel(node.channelRenderer)) {
+                    chIds.add(node.channelRenderer.channelId);
+                  }
+                } else if (node.gridChannelRenderer && node.gridChannelRenderer.channelId) {
+                  if (isSubscribedChannel(node.gridChannelRenderer)) {
+                    chIds.add(node.gridChannelRenderer.channelId);
+                  }
+                } else if (node.continuationItemRenderer && !nextToken) {
+                  const token = node.continuationItemRenderer.continuationEndpoint &&
+                    node.continuationItemRenderer.continuationEndpoint.continuationCommand &&
+                    node.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
+                  if (token) nextToken = token;
+                }
+                if (Array.isArray(node)) {
+                  for (let i = 0; i < node.length; i++) walk(node[i]);
+                } else {
+                  for (const k of Object.keys(node)) walk(node[k]);
+                }
+              }
+              walk(obj);
+              return nextToken;
+            }
+
+            let token = collectChannelsAndToken(chData);
+            let pageCount = 0;
+            while (token && apiKeyMatch && pageCount < 10) {
+              pageCount++;
+              const nextRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${apiKeyMatch[1]}`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  context: {
+                    client: {
+                      clientName: 'WEB',
+                      clientVersion: (clientVerMatch && clientVerMatch[1]) || '2.20261128.00.00'
+                    }
+                  },
+                  continuation: token
+                })
+              }).catch(() => null);
+              if (!nextRes || !nextRes.ok) break;
+              const nextJson = await nextRes.json().catch(() => null);
+              if (!nextJson) break;
+              token = collectChannelsAndToken(nextJson);
+            }
+
             if (chIds.size > 0) {
               channelsCount = chIds.size;
             }
