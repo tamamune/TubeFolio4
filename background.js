@@ -85,6 +85,7 @@ async function syncYouTubeSession() {
     let userAvatar = '';
     let channelsCount = 0;
     const realVideos = [];
+    const tabVideos = [];
     const seenIds = new Set();
 
     // 1. 開いているYouTubeタブからの直接リアルタイム抽出 (ホームタブを最優先)
@@ -309,27 +310,22 @@ async function syncYouTubeSession() {
             if (res.avatar) userAvatar = res.avatar;
             if (res.count > 0) channelsCount = res.count;
             if (res.videos && res.videos.length > 0) {
-              res.videos.forEach(v => {
-                if (!seenIds.has(v.id)) {
-                  seenIds.add(v.id);
-                  realVideos.push(v);
-                }
-              });
+              res.videos.forEach(v => tabVideos.push(v));
             }
           }
         }
       }
     } catch (tabErr) {}
 
-    // 2. ユーザーのYouTubeホーム画面 (https://www.youtube.com/) から直接おすすめ動画を抽出
-    if (realVideos.length < 8) {
-      try {
-        const fetchUrl = 'https://www.youtube.com/';
-        const response = await fetch(fetchUrl, {
-          credentials: 'include',
-          headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
-        });
-        const html = await response.text();
+    // 2. 常に最新のYouTubeホーム (https://www.youtube.com/) をキャッシュ無効で直接fetchし、最新のおすすめ動画を取得
+    try {
+      const fetchUrl = 'https://www.youtube.com/';
+      const response = await fetch(fetchUrl, {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
+      });
+      const html = await response.text();
 
         // ユーザー情報のフォールバック抽出
         if (!userAvatar) {
@@ -442,9 +438,18 @@ async function syncYouTubeSession() {
             extractVideos(data);
           }
         }
-      } catch (fetchErr) {
-        console.warn('YouTubeホームおすすめ取得エラー:', fetchErr);
-      }
+    } catch (fetchErr) {
+      console.warn('YouTubeホームおすすめ取得エラー:', fetchErr);
+    }
+
+    // 直接fetchで1本も取れなかった場合のみ、開いているYouTubeタブのDOMをフォールバックとして使用
+    if (realVideos.length === 0 && tabVideos.length > 0) {
+      tabVideos.forEach(v => {
+        if (!seenIds.has(v.id)) {
+          seenIds.add(v.id);
+          realVideos.push(v);
+        }
+      });
     }
 
     // 3. タブから登録チャンネル数が取れなかった場合のみ、feed/channels から登録済みチャンネルのみ厳密カウント

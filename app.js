@@ -950,6 +950,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // メイン画面「一覧を更新」ボタン (TubeFolio単体で最新のおすすめ一覧を再読み込み)
+  const refreshFeedBtn = document.getElementById('refreshFeedBtn');
+  if (refreshFeedBtn) {
+    refreshFeedBtn.addEventListener('click', () => {
+      const icon = refreshFeedBtn.querySelector('svg, i');
+      if (icon) icon.classList.add('animate-spin');
+      refreshFeedBtn.disabled = true;
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+          refreshFeedBtn.disabled = false;
+          const curIcon = refreshFeedBtn.querySelector('svg, i');
+          if (curIcon) curIcon.classList.remove('animate-spin');
+          if (response && response.success) {
+            if (response.data) applyYouTubeAccountState(response.data);
+            if (response.videos && response.videos.length > 0) {
+              currentRealVideos = response.videos;
+              if (currentDataMode === 'real') {
+                renderVideoList(currentRealVideos, true);
+              }
+            }
+          }
+        });
+      } else {
+        setTimeout(() => {
+          refreshFeedBtn.disabled = false;
+          const curIcon = refreshFeedBtn.querySelector('svg, i');
+          if (curIcon) curIcon.classList.remove('animate-spin');
+        }, 400);
+      }
+    });
+  }
+
   const authLogoutBtn = document.getElementById('authLogoutBtn');
   if (authLogoutBtn) {
     authLogoutBtn.addEventListener('click', () => {

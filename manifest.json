@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TubeFolio - YouTube Curation & Library",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Vivaldi対応の洗練されたミニマルなYouTube動画視聴・管理・レコメンド拡張機能",
   "icons": {
     "16": "icons/icon16.png",
