@@ -1,6 +1,6 @@
 // =================================================================
 // TubeFolio - Main Application Script (Manifest V3 & Standalone Full Compatible)
-// CSP Strict Compliant: No Inline Scripts, Pure Event Delegation
+// CSP Strict Compliant: No Inline Scripts/Handlers, Pure Event Delegation
 // =================================================================
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -25,11 +25,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const notificationPanel = document.getElementById('notificationPanel');
 
   const viewCinematic = document.getElementById('viewCinematic');
-  const viewMagazine = document.getElementById('viewMagazine');
   const viewLibrary = document.getElementById('viewLibrary');
   const tabBtnCinematic = document.getElementById('tabBtnCinematic');
-  const tabBtnMagazine = document.getElementById('tabBtnMagazine');
   const tabBtnLibrary = document.getElementById('tabBtnLibrary');
+
+  const categoryFilterBar = document.getElementById('categoryFilterBar');
+  const chipScrollLeftWrap = document.getElementById('chipScrollLeftWrap');
+  const chipScrollRightWrap = document.getElementById('chipScrollRightWrap');
+  const chipScrollLeftBtn = document.getElementById('chipScrollLeftBtn');
+  const chipScrollRightBtn = document.getElementById('chipScrollRightBtn');
 
   const videoPlayerModal = document.getElementById('videoPlayerModal');
   const modalYoutubeIframe = document.getElementById('modalYoutubeIframe');
@@ -43,9 +47,114 @@ document.addEventListener('DOMContentLoaded', () => {
   const authModal = document.getElementById('authModal');
   const authModalCloseBtn = document.getElementById('authModalCloseBtn');
   const menuAccountSettingBtn = document.getElementById('menuAccountSettingBtn');
+  const settingsModal = document.getElementById('settingsModal');
+  const settingsModalCloseBtn = document.getElementById('settingsModalCloseBtn');
+  const menuSettingsBtn = document.getElementById('menuSettingsBtn');
+  const playbackModeHint = document.getElementById('playbackModeHint');
+  const videoColsSelect = document.getElementById('videoColsSelect');
+  const shortsColsSelect = document.getElementById('shortsColsSelect');
+  const settingsVideoColsLabel = document.getElementById('settingsVideoColsLabel');
+  const settingsShortsColsLabel = document.getElementById('settingsShortsColsLabel');
   const menuTestDummyBtn = document.getElementById('menuTestDummyBtn');
   const menuTestBadge = document.getElementById('menuTestBadge');
   const menuAuthStatusBadge = document.getElementById('menuAuthStatusBadge');
+
+  // =================================================================
+  // 0. ユーティリティ関数 (エスケープ・時間/公開日パース・画像フォールバック・トースト)
+  // =================================================================
+  const FALLBACK_THUMB = 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80';
+
+  function escapeHtml(str) {
+    if (str == null) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function parseDurationToSec(durationStr) {
+    if (!durationStr || typeof durationStr !== 'string') return -1;
+    const trimmed = durationStr.trim();
+    if (/^(?:ショート|SHORTS?)$/i.test(trimmed)) return 30;
+    if (/^(?:ライブ|LIVE|配信中|NEW)$/i.test(trimmed)) return -1;
+    const match = trimmed.match(/^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})$/);
+    if (!match) return -1;
+    const h = match[1] ? parseInt(match[1], 10) : 0;
+    const m = parseInt(match[2], 10);
+    const s = parseInt(match[3], 10);
+    return h * 3600 + m * 60 + s;
+  }
+
+  function parsePublishedAgeSec(publishedText, addedAt, fallbackIndex = 0) {
+    if (publishedText && typeof publishedText === 'string') {
+      const txt = publishedText.trim();
+      if (/^(?:ライブ|LIVE|配信中|視聴中|watching)/i.test(txt)) return 0;
+
+      const secM = txt.match(/(\d+)\s*(?:秒前|seconds?\s*ago)/i);
+      if (secM) return parseInt(secM[1], 10);
+
+      const minM = txt.match(/(\d+)\s*(?:分前|minutes?\s*ago)/i);
+      if (minM) return parseInt(minM[1], 10) * 60;
+
+      const hrM = txt.match(/(\d+)\s*(?:時間前|hours?\s*ago)/i);
+      if (hrM) return parseInt(hrM[1], 10) * 3600;
+
+      const dayM = txt.match(/(\d+)\s*(?:日前|days?\s*ago)/i);
+      if (dayM) return parseInt(dayM[1], 10) * 86400;
+
+      const wkM = txt.match(/(\d+)\s*(?:週間前|weeks?\s*ago)/i);
+      if (wkM) return parseInt(wkM[1], 10) * 604800;
+
+      const moM = txt.match(/(\d+)\s*(?:か月前|ヶ月前|months?\s*ago)/i);
+      if (moM) return parseInt(moM[1], 10) * 2592000;
+
+      const yrM = txt.match(/(\d+)\s*(?:年前|years?\s*ago)/i);
+      if (yrM) return parseInt(yrM[1], 10) * 31536000;
+    }
+
+    if (addedAt) {
+      const parsed = Date.parse(addedAt);
+      if (!Number.isNaN(parsed)) {
+        return Math.max(0, Math.floor((Date.now() - parsed) / 1000));
+      }
+    }
+
+    return 1e9 + fallbackIndex;
+  }
+
+  function attachImgFallback(container) {
+    if (!container) return;
+    container.querySelectorAll('img[data-fallback]').forEach((img) => {
+      img.addEventListener('error', () => {
+        const fb = img.getAttribute('data-fallback') || FALLBACK_THUMB;
+        if (img.src !== fb) {
+          img.src = fb;
+        }
+      }, { once: true });
+    });
+  }
+
+  let toastTimer = null;
+  function showToast(message) {
+    let toast = document.getElementById('tubeFolioToast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'tubeFolioToast';
+      toast.className = 'fixed bottom-6 right-6 z-[120] px-4 py-2.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-medium shadow-xl border border-stone-700 dark:border-stone-300 transition-all duration-200 opacity-0 translate-y-2 pointer-events-none';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.classList.remove('opacity-0', 'translate-y-2');
+    toast.classList.add('opacity-100', 'translate-y-0');
+
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.classList.remove('opacity-100', 'translate-y-0');
+      toast.classList.add('opacity-0', 'translate-y-2');
+    }, 2400);
+  }
 
   // =================================================================
   // 1. テーマ切り替え機能 (即時SVG切替 & localStorage永続化)
@@ -63,7 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     try {
       localStorage.setItem('tubeFolio_theme', isDark ? 'dark' : 'light');
-    } catch(e) {}
+    } catch (e) {}
 
     if (menuThemeIconContainer) {
       menuThemeIconContainer.innerHTML = isDark ? SUN_ICON_SVG : MOON_ICON_SVG;
@@ -83,11 +192,10 @@ document.addEventListener('DOMContentLoaded', () => {
     menuThemeToggleBtn.addEventListener('click', toggleTheme);
   }
 
-  // 初期テーマ読み込み
   try {
     const savedTheme = localStorage.getItem('tubeFolio_theme');
     applyTheme(savedTheme === 'dark');
-  } catch(e) {
+  } catch (e) {
     applyTheme(false);
   }
 
@@ -232,149 +340,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // =================================================================
-  // 5. 表示スタイル切り替え (グリッド / マガジン / リスト)
-  // =================================================================
-  const views = {
-    cinematic: { el: viewCinematic, btn: tabBtnCinematic },
-    magazine: { el: viewMagazine, btn: tabBtnMagazine },
-    library: { el: viewLibrary, btn: tabBtnLibrary }
-  };
-
-  function switchHomeView(activeName) {
-    Object.keys(views).forEach(key => {
-      const item = views[key];
-      if (!item.el || !item.btn) return;
-      if (key === activeName) {
-        item.el.classList.remove('hidden');
-        item.btn.className = 'home-view-tab px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-sm';
-      } else {
-        item.el.classList.add('hidden');
-        item.btn.className = 'home-view-tab px-3.5 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200';
-      }
-    });
-    if (typeof lucide !== 'undefined' && lucide.createIcons) {
-      lucide.createIcons();
-    }
-  }
-
-  if (tabBtnCinematic) tabBtnCinematic.addEventListener('click', () => switchHomeView('cinematic'));
-  if (tabBtnMagazine) tabBtnMagazine.addEventListener('click', () => switchHomeView('magazine'));
-  if (tabBtnLibrary) tabBtnLibrary.addEventListener('click', () => switchHomeView('library'));
-
-  // =================================================================
-  // 6. カテゴリ・おすすめフィルター切り替え
-  // =================================================================
-  const categoryFilterBtns = document.querySelectorAll('.category-filter-btn');
-
-  function filterCategory(category, activeBtn) {
-    categoryFilterBtns.forEach(btn => {
-      btn.className = 'category-filter-btn px-3.5 py-1.5 rounded-full bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-800 text-lenval-muted dark:text-stone-400 hover:text-black dark:hover:text-white transition-colors flex-shrink-0';
-    });
-
-    if (category === 'recommended') {
-      activeBtn.className = 'category-filter-btn px-3.5 py-1.5 rounded-full bg-amber-500 text-white dark:bg-amber-400 dark:text-black font-semibold shadow-sm flex-shrink-0 flex items-center gap-1.5';
-    } else {
-      activeBtn.className = 'category-filter-btn px-3.5 py-1.5 rounded-full bg-[#1C1917] dark:bg-stone-100 text-white dark:text-stone-900 font-medium shadow-sm flex-shrink-0 transition-all';
-    }
-
-    const cards = document.querySelectorAll('.video-grid-card');
-    cards.forEach(card => {
-      const cardCat = card.getAttribute('data-category');
-      const isRec = card.getAttribute('data-recommended') === 'true';
-      const cardStatus = card.getAttribute('data-status');
-
-      let show = false;
-      if (category === 'all') {
-        show = true;
-      } else if (category === 'recommended') {
-        show = isRec;
-      } else if (category === 'unwatched') {
-        show = (cardStatus === 'unwatched');
-      } else if (cardCat === category) {
-        show = true;
-      }
-
-      if (show) {
-        card.classList.remove('hidden');
-      } else {
-        card.classList.add('hidden');
-      }
-    });
-
-    if (typeof lucide !== 'undefined' && lucide.createIcons) {
-      lucide.createIcons();
-    }
-  }
-
-  categoryFilterBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const cat = btn.getAttribute('data-category-filter') || 'all';
-      filterCategory(cat, btn);
-    });
-  });
-
-  // =================================================================
-  // 7. ソート機能 (追加日 / 長さ / タイトル)
-  // =================================================================
-  if (sortSelect) {
-    sortSelect.addEventListener('change', (e) => {
-      const criteria = e.target.value;
-      const gridContainer = document.querySelector('#viewCinematic .grid');
-      if (!gridContainer) return;
-
-      const cards = Array.from(gridContainer.querySelectorAll('.video-grid-card'));
-      cards.sort((a, b) => {
-        if (criteria === 'newest') {
-          return parseInt(a.getAttribute('data-order') || '99', 10) - parseInt(b.getAttribute('data-order') || '99', 10);
-        } else if (criteria === 'duration') {
-          return parseInt(b.getAttribute('data-duration-sec') || '0', 10) - parseInt(a.getAttribute('data-duration-sec') || '0', 10);
-        } else if (criteria === 'title') {
-          const titleA = (a.getAttribute('data-title') || '').toLowerCase();
-          const titleB = (b.getAttribute('data-title') || '').toLowerCase();
-          return titleA.localeCompare(titleB, 'ja');
-        }
-        return 0;
-      });
-
-      cards.forEach(card => gridContainer.appendChild(card));
-    });
-  }
-
-  // =================================================================
-  // 8. 検索機能
-  // =================================================================
-  if (toolbarSearchInput) {
-    toolbarSearchInput.addEventListener('input', (e) => {
-      const query = e.target.value.trim().toLowerCase();
-      const cards = document.querySelectorAll('.video-grid-card');
-      const tableRows = document.querySelectorAll('#libraryTableBody tr');
-
-      cards.forEach(card => {
-        const title = (card.getAttribute('data-title') || '').toLowerCase();
-        const channel = (card.getAttribute('data-channel') || '').toLowerCase();
-        const category = (card.getAttribute('data-category') || '').toLowerCase();
-        const text = card.textContent.toLowerCase();
-
-        if (!query || title.includes(query) || channel.includes(query) || category.includes(query) || text.includes(query)) {
-          card.classList.remove('hidden');
-        } else {
-          card.classList.add('hidden');
-        }
-      });
-
-      tableRows.forEach(tr => {
-        const rowText = tr.textContent.toLowerCase();
-        if (!query || rowText.includes(query)) {
-          tr.classList.remove('hidden');
-        } else {
-          tr.classList.add('hidden');
-        }
-      });
-    });
-  }
-
-  // =================================================================
-  // 8.5 本物YouTubeデータ ＆ テスト用ダミーデータ 切り替えレンダリング
+  // 5. 統一データモデル・状態管理 & デフォルトデータ定義
   // =================================================================
   const DUMMY_VIDEOS = [
     {
@@ -382,7 +348,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Minimalist Architecture: Sacred Spaces in Silence',
       channel: 'ArchDaily',
       category: 'architecture',
+      categoryLabel: '建築・空間',
       duration: '24:18',
+      publishedText: '2時間前',
       status: 'watched',
       isRecommended: true,
       thumbnail: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
@@ -393,7 +361,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Untouched Earth — 4K Wilderness & Cinematography',
       channel: 'National Cinema',
       category: 'nature',
+      categoryLabel: '自然・風景',
       duration: '18:45',
+      publishedText: '6時間前',
       status: 'unwatched',
       isRecommended: true,
       thumbnail: 'https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=800&q=80',
@@ -404,7 +374,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Rain in Tokyo — Ambient Street Sounds & Visuals',
       channel: 'Tokyo Narrative Lab',
       category: 'ambient',
+      categoryLabel: '環境音楽・Lo-Fi',
       duration: '42:10',
+      publishedText: '1日前',
       status: 'playing',
       isRecommended: false,
       thumbnail: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=800&q=80',
@@ -415,7 +387,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Nordic Modernist Living — Studio Apartment Philosophy',
       channel: 'Design Anthology',
       category: 'architecture',
+      categoryLabel: '建築・空間',
       duration: '15:30',
+      publishedText: '3日前',
       status: 'unwatched',
       isRecommended: true,
       thumbnail: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
@@ -425,8 +399,10 @@ document.addEventListener('DOMContentLoaded', () => {
       id: 'M7lc1UVf-VE',
       title: 'The Art of Film Editing — Rhythm and Visual Language',
       channel: 'Studio Cine Lab',
-      category: 'film',
-      duration: '16:21',
+      category: 'cinema',
+      categoryLabel: '映画・演出',
+      duration: '31:05',
+      publishedText: '5日前',
       status: 'unwatched',
       isRecommended: true,
       thumbnail: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=800&q=80',
@@ -437,7 +413,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Midnight Radio Beats — Lo-Fi Chill Sessions',
       channel: 'Lofi Records',
       category: 'ambient',
+      categoryLabel: '環境音楽・Lo-Fi',
       duration: '58:00',
+      publishedText: '1週間前',
       status: 'unwatched',
       isRecommended: false,
       thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=800&q=80',
@@ -447,8 +425,10 @@ document.addEventListener('DOMContentLoaded', () => {
       id: 'ysz5S6PUM-U',
       title: 'Modern Typography in Motion — Visual Design Showcase',
       channel: 'Typography Now',
-      category: 'design',
+      category: 'cinema',
+      categoryLabel: '映画・演出',
       duration: '08:45',
+      publishedText: '2週間前',
       status: 'unwatched',
       isRecommended: false,
       thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
@@ -459,7 +439,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Acoustic Reverberation in Concrete Spaces',
       channel: 'Acoustic Arch',
       category: 'architecture',
+      categoryLabel: '建築・空間',
       duration: '11:15',
+      publishedText: '1か月前',
       status: 'unwatched',
       isRecommended: true,
       thumbnail: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=800&q=80',
@@ -467,15 +449,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   ];
 
-  // 本物YouTube動画初期リスト (実測実データ：ユーザーのYouTubeおすすめフィード準拠)
+  // 本物YouTube動画初期リスト (実測実データ)
   const DEFAULT_REAL_VIDEOS = [
     {
       id: 'jg2BN6jBfp8',
       title: '【抽選でプレゼント】限定文庫カバーサイン会！ ～有隣堂しか知らない世界193～',
       channel: '有隣堂しか知らない世界',
       duration: '11:06:29',
+      publishedText: '1日前',
       thumbnail: 'https://i.ytimg.com/vi/jg2BN6jBfp8/hqdefault.jpg',
-      category: 'film',
+      category: 'おすすめ',
       isRecommended: true
     },
     {
@@ -483,8 +466,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: '三軒茶屋駅の地下通路で会社員の50代男性が殴られ死亡 防犯カメラに肩がぶつかり口論の末...',
       channel: 'TBS NEWS DIG Powered by JNN',
       duration: '0:36',
+      publishedText: '3時間前',
       thumbnail: 'https://i.ytimg.com/vi/sKcbqaba83o/hqdefault.jpg',
-      category: 'news',
+      category: 'ニュース',
       isRecommended: true
     },
     {
@@ -492,8 +476,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: '女子高生ミスコン2026 授賞式生配信🎥✨',
       channel: '女子高生ミスコン・男子高生ミスターコン・JCミスコン公式チャンネル',
       duration: 'ライブ',
+      publishedText: 'ライブ',
       thumbnail: 'https://i.ytimg.com/vi/X5YLC4yN9_k/hqdefault.jpg',
-      category: 'music',
+      category: 'ライブ',
       isRecommended: true
     },
     {
@@ -501,8 +486,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: '東京建築家による7階建てコンパクト住宅、59平方メートル/635平方フィート',
       channel: 'NEVER TOO SMALL',
       duration: '11:13',
+      publishedText: '5日前',
       thumbnail: 'https://i.ytimg.com/vi/x9M7ghTPaaU/hqdefault.jpg',
-      category: 'architecture',
+      category: '観光',
       isRecommended: true
     },
     {
@@ -510,8 +496,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: '建築家が東京の645平方フィートの自宅に7階建てを建てた方法 | Architectural Digest',
       channel: 'Architectural Digest',
       duration: '11:45',
+      publishedText: '2週間前',
       thumbnail: 'https://i.ytimg.com/vi/Wgw9tBynJck/hqdefault.jpg',
-      category: 'architecture',
+      category: '観光',
       isRecommended: true
     },
     {
@@ -519,8 +506,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Tokyo Beyond the Usual | 3 Days of Architecture, Antique Market, Art & Local Finds',
       channel: 'Riri Travels',
       duration: '28:20',
+      publishedText: '3週間前',
       thumbnail: 'https://i.ytimg.com/vi/WCqVF4mOinE/hqdefault.jpg',
-      category: 'film',
+      category: '観光',
       isRecommended: true
     },
     {
@@ -528,8 +516,9 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'How Two Japanese Architects Live on the Edge in Small Home, 57sqm',
       channel: 'NEVER TOO SMALL',
       duration: '15:57',
+      publishedText: '1か月前',
       thumbnail: 'https://i.ytimg.com/vi/dmS8nR1i6Mw/hqdefault.jpg',
-      category: 'architecture',
+      category: 'おすすめ',
       isRecommended: true
     },
     {
@@ -537,142 +526,1518 @@ document.addEventListener('DOMContentLoaded', () => {
       title: '4K Tokyo 🇯🇵 : The City Of Luxury Architecture',
       channel: 'Archwalks',
       duration: '19:17',
+      publishedText: '2か月前',
       thumbnail: 'https://i.ytimg.com/vi/CO25BP0yd5A/hqdefault.jpg',
-      category: 'nature',
+      category: '観光',
       isRecommended: true
+    },
+    {
+      id: 'dQw4w9WgXcQ',
+      title: '30秒で巡るミニマルコンクリートの光と影 #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '4時間前',
+      viewsText: '4,257回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: '9bZkp7q19f0',
+      title: '日本の小さな建築ギャラリー・空間ディテール #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '1日前',
+      viewsText: '1.9万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'L_LUpnjgPso',
+      title: '【NGシーン】なわとびでギネス記録にチャレンジ... #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '2日前',
+      viewsText: '1.2万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'LXb3EKWsInQ',
+      title: '【どういうこと!?】大阪の建築イベント密着ショート #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '4日前',
+      viewsText: '30万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'EngW7tLk6R8',
+      title: '北海道の方言いくつ出てきた？【おすすめ屋】 #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '6日前',
+      viewsText: '9,368回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'kJQP7kiw5Fk',
+      title: '【徹底解説】2026年最新の空間デザインと照明設計のコツ',
+      channel: 'Design Studio Tokyo',
+      duration: '14:22',
+      publishedText: '5時間前',
+      viewsText: '4.2万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80',
+      category: 'デザイン',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'JGwWNGJdvx8',
+      title: '朝のコーヒーと建築巡り Vlog — 京都・岡崎エリア散歩',
+      channel: 'Kyoto Walk Log',
+      duration: '18:05',
+      publishedText: '8時間前',
+      viewsText: '1.8万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=80',
+      category: '観光',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'fJ9rUzIMcZQ',
+      title: '作業用 Lo-Fi HipHop & 雨音サウンド 2時間ノンストップ',
+      channel: 'Ambient Sound Lab',
+      duration: '1:58:10',
+      publishedText: '12時間前',
+      viewsText: '12万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=800&q=80',
+      category: '音楽',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: '3JZ_D3ELwOQ',
+      title: 'プロカメラマンが選ぶ2026年の単焦点レンズベスト3',
+      channel: 'Cinema Lens JP',
+      duration: '11:48',
+      publishedText: '1日前',
+      viewsText: '6.5万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80',
+      category: 'カメラ',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'RgKAFK5djSk',
+      title: '【料理】フライパン1つで作る極上ボロネーゼの黄金比',
+      channel: 'Bistro Home',
+      duration: '9:34',
+      publishedText: '2日前',
+      viewsText: '23万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?auto=format&fit=crop&w=800&q=80',
+      category: '料理',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'OPf0YbXqDm0',
+      title: 'ミニマルデスクツアー 2026｜配線ゼロの快適ワークスペース',
+      channel: 'Desk Craft',
+      duration: '15:12',
+      publishedText: '3日前',
+      viewsText: '9.1万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=800&q=80',
+      category: 'ガジェット',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'YQHsXMglC9A',
+      title: '夜の東京ドライブ 4K HDR 60fps — 首都高C1外回り',
+      channel: 'Tokyo Night Drive',
+      duration: '28:40',
+      publishedText: '4日前',
+      viewsText: '8.4万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?auto=format&fit=crop&w=800&q=80',
+      category: '観光',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'CevxZvSJLk8',
+      title: '最新インディーゲーム特集：今月遊ぶべき注目タイトル5選',
+      channel: 'Game Discovery',
+      duration: '16:27',
+      publishedText: '5日前',
+      viewsText: '15万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=800&q=80',
+      category: 'ゲーム',
+      isRecommended: true,
+      isShort: false
+    },
+    {
+      id: 'hT_nvWreIhg',
+      title: '30秒でわかる！美しい余白レイアウトの秘密 #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '1日前',
+      viewsText: '5.4万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: '09R8_2nJtjg',
+      title: 'コーヒーを一番美味しく淹れる湯温テスト #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '2日前',
+      viewsText: '2.8万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'pRpeEdMmmQ0',
+      title: '夜の渋谷スクランブル交差点タイムラプス #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '3日前',
+      viewsText: '11万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1542051841857-5f90071e7989?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: '60ItHLz5WEA',
+      title: 'キーボード打鍵音 ASMR（カスタム静音軸） #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '4日前',
+      viewsText: '4.1万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
+    },
+    {
+      id: 'SlPhMPnQ58k',
+      title: '1分で完成する簡単カフェ風サンドイッチ #shorts',
+      channel: 'YouTube Shorts',
+      duration: 'ショート',
+      publishedText: '5日前',
+      viewsText: '7.6万回視聴',
+      thumbnail: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=450&h=800&q=80',
+      category: 'ショート',
+      isRecommended: true,
+      isShort: true
     }
   ];
 
-  let currentDataMode = localStorage.getItem('tubeFolio_data_mode') || 'real'; // デフォルトは本物
+  // 画像1枚目準拠のデフォルトYouTubeチップ (YouTube未同期時のフォールバック)
+  const DEFAULT_YOUTUBE_CHIPS = [
+    { label: 'すべて', isSelected: true, token: null, isAll: true },
+    { label: 'ゲーム', isSelected: false, token: null, isAll: false },
+    { label: '音楽', isSelected: false, token: null, isAll: false },
+    { label: 'ニュース', isSelected: false, token: null, isAll: false },
+    { label: 'ライブ', isSelected: false, token: null, isAll: false },
+    { label: 'ミックス', isSelected: false, token: null, isAll: false },
+    { label: 'ポッドキャスト', isSelected: false, token: null, isAll: false },
+    { label: '観光', isSelected: false, token: null, isAll: false },
+    { label: '料理', isSelected: false, token: null, isAll: false },
+    { label: 'アクション＆アドベンチャー ゲーム', isSelected: false, token: null, isAll: false },
+    { label: 'アニメーション', isSelected: false, token: null, isAll: false },
+    { label: '最近アップロードされた動画', isSelected: false, token: null, isAll: false }
+  ];
+
+  // ダミーモード用チップ
+  const DUMMY_CHIPS = [
+    { label: 'すべて', filterKey: 'all', isAll: true },
+    { label: 'おすすめ', filterKey: 'recommended', isAll: false, isRec: true },
+    { label: '建築・空間', filterKey: 'architecture', isAll: false },
+    { label: '映画・演出', filterKey: 'cinema', isAll: false },
+    { label: '自然・風景', filterKey: 'nature', isAll: false },
+    { label: '環境音楽・Lo-Fi', filterKey: 'ambient', isAll: false },
+    { label: '未視聴のみ', filterKey: 'unwatched', isAll: false }
+  ];
+
+  const isExtensionEnv = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
+
+  let currentDataMode = 'real';
+  try {
+    currentDataMode = localStorage.getItem('tubeFolio_data_mode') || 'real';
+  } catch (e) {}
+
+  let currentPlaybackMode = 'internal';
+  try {
+    const savedPlayback = localStorage.getItem('tubeFolio_playback_mode');
+    if (savedPlayback === 'youtube_tab' || savedPlayback === 'internal') {
+      currentPlaybackMode = savedPlayback;
+    }
+  } catch (e) {}
+
+  let currentViewMode = 'cinematic';
+  try {
+    const savedView = localStorage.getItem('tubeFolio_view_mode');
+    if (savedView === 'cinematic' || savedView === 'library') {
+      currentViewMode = savedView;
+    }
+  } catch (e) {}
+
   let currentRealVideos = [];
+  let currentYtChips = [];
+  let currentChipVideos = null; // null = 「すべて」表示
+  let activeChipLabel = 'すべて';
+  let isLoadingChipFeed = false;
+  let isInitialSyncing = false;
+  let currentSort = (sortSelect && sortSelect.value) || 'newest';
+  let currentSearchQuery = '';
+  let customVideos = [];
+  let isBookmarkNavActive = false;
+  let isFolderPageActive = false;
+  let currentModalVideo = null;
+  const chipFeedCache = new Map();
 
-  // 動画カードリストを描画する関数
-  function renderVideoList(videoList, isReal) {
-    const gridContainer = document.querySelector('#viewCinematic .grid');
-    if (!gridContainer) return;
+  // 無限スクロール & 続き読み込み状態 (YouTube本家風: 動画→ショート→動画...)
+  const VALID_VIDEO_COLS = new Set(['auto', '2', '3', '4', '5', '6']);
+  const VALID_SHORTS_COLS = new Set(['auto', '3', '4', '5', '6', '7', '8']);
 
-    gridContainer.innerHTML = '';
+  let currentVideoCols = 'auto';
+  let currentShortsCols = 'auto';
+  try {
+    const savedV = localStorage.getItem('tubeFolio_video_cols');
+    if (savedV && VALID_VIDEO_COLS.has(savedV)) currentVideoCols = savedV;
+    const savedS = localStorage.getItem('tubeFolio_shorts_cols');
+    if (savedS && VALID_SHORTS_COLS.has(savedS)) currentShortsCols = savedS;
+  } catch (e) {}
 
-    videoList.forEach((v, index) => {
-      const card = document.createElement('div');
-      card.className = 'video-grid-card group rounded-xl overflow-hidden border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] hover:shadow-xl transition-all duration-300 cursor-pointer flex flex-col animate-fadeIn';
-      card.setAttribute('data-category', v.category || 'all');
-      card.setAttribute('data-recommended', v.isRecommended ? 'true' : 'false');
-      card.setAttribute('data-status', v.status || 'unwatched');
-      card.setAttribute('data-order', String(index + 1));
-      card.setAttribute('data-video-id', v.id);
-      card.setAttribute('data-title', v.title);
-      card.setAttribute('data-channel', v.channel);
+  function getNormalChunkSize() {
+    if (currentVideoCols !== 'auto') {
+      return Math.max(2, parseInt(currentVideoCols, 10) * 2);
+    }
+    return 8;
+  }
 
-      const statusBadgeHtml = v.status === 'watched' 
-        ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50">視聴済</span>'
-        : (v.status === 'playing'
-          ? '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 border border-sky-200 dark:border-sky-800/50">再生中</span>'
-          : '<span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-lenval-surface dark:bg-stone-800 text-stone-500">未視聴</span>');
+  function getShortsShelfSize() {
+    if (currentShortsCols !== 'auto') {
+      return Math.max(3, parseInt(currentShortsCols, 10));
+    }
+    return 5;
+  }
 
-      const recBadgeHtml = v.isRecommended 
-        ? '<span class="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-amber-500/90 text-white text-[10px] font-semibold tracking-wide flex items-center gap-1 shadow-sm"><i data-lucide="sparkles" class="w-3 h-3"></i>おすすめ</span>'
-        : '';
+  let visibleNormalLimit = getNormalChunkSize() + Math.ceil(getNormalChunkSize() / 2);
+  let visibleShortsLimit = getShortsShelfSize();
+  let homeContinuationToken = null;
+  const chipContinuationMap = new Map();
+  let isLoadingMoreFeed = false;
 
-      const reasonHtml = v.reason 
-        ? `<p class="recommend-reason-text text-[10px] text-amber-700 dark:text-amber-400/90 mt-1 line-clamp-1 font-light">${v.reason}</p>`
-        : (isReal ? `<p class="recommend-reason-text text-[10px] text-amber-700 dark:text-amber-400/90 mt-1 line-clamp-1 font-light">★ YouTubeパーソナライズフィード</p>` : '');
+  function resetFeedPagination() {
+    const chunk = getNormalChunkSize();
+    visibleNormalLimit = chunk + Math.ceil(chunk / 2);
+    visibleShortsLimit = getShortsShelfSize();
+  }
 
-      card.innerHTML = `
-        <div class="relative aspect-video overflow-hidden bg-stone-900">
-          ${recBadgeHtml}
-          <img src="${v.thumbnail}" 
-               onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'" 
-               alt="${v.title}" 
-               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-          ${v.duration ? `<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur text-[10px] font-mono text-white tracking-wider">${v.duration}</span>` : ''}
-          <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-            <div class="w-10 h-10 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
-              <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
-            </div>
-          </div>
-        </div>
-        <div class="p-4 flex-1 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-[10px] uppercase tracking-wider text-lenval-muted dark:text-stone-400 font-medium">${isReal ? 'YouTube Feed' : (v.category || 'Architecture')}</span>
-              ${statusBadgeHtml}
-            </div>
-            <h3 class="font-serif text-base font-semibold leading-snug line-clamp-2 text-lenval-dark dark:text-stone-100 group-hover:underline">
-              ${v.title}
-            </h3>
-            ${reasonHtml}
-          </div>
-          <div class="mt-4 pt-3 border-t border-lenval-border/60 dark:border-stone-800/80 flex items-center justify-between text-xs text-lenval-muted dark:text-stone-400">
-            <span class="truncate max-w-[150px]">${v.channel}</span>
-            <button data-action="bookmark" class="hover:text-black dark:hover:text-white transition-colors" title="ブックマーク">
-              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
-        </div>
-      `;
+  function getActiveContinuationToken() {
+    if (currentDataMode !== 'real' || isBookmarkNavActive || currentSearchQuery) return null;
+    if (activeChipLabel === 'すべて' || activeChipLabel.toLowerCase() === 'all') {
+      return homeContinuationToken;
+    }
+    return chipContinuationMap.get(activeChipLabel) || null;
+  }
 
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('[data-action]')) return;
-        openVideoModal(v.id, v.title, v.channel);
-      });
+  function setActiveContinuationToken(token) {
+    if (activeChipLabel === 'すべて' || activeChipLabel.toLowerCase() === 'all') {
+      homeContinuationToken = token || null;
+    } else {
+      chipContinuationMap.set(activeChipLabel, token || null);
+    }
+  }
 
-      gridContainer.appendChild(card);
+  let bookmarkedIds = new Set();
+  let bookmarkedVideos = {};
+  try {
+    const savedBm = JSON.parse(localStorage.getItem('tubeFolio_bookmarks') || '[]');
+    if (Array.isArray(savedBm)) {
+      bookmarkedIds = new Set(savedBm);
+    }
+    const savedBmVideos = JSON.parse(localStorage.getItem('tubeFolio_bookmark_videos') || '{}');
+    if (savedBmVideos && typeof savedBmVideos === 'object' && !Array.isArray(savedBmVideos)) {
+      bookmarkedVideos = savedBmVideos;
+    }
+  } catch (e) {}
+
+  function saveBookmarks() {
+    try {
+      localStorage.setItem('tubeFolio_bookmarks', JSON.stringify(Array.from(bookmarkedIds)));
+      localStorage.setItem('tubeFolio_bookmark_videos', JSON.stringify(bookmarkedVideos));
+    } catch (e) {}
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('bookmarks');
+  }
+
+  function findVideoMetaById(videoId) {
+    if (!videoId) return null;
+    const pools = [customVideos, currentRealVideos, folderVideos, DUMMY_VIDEOS];
+    for (const pool of pools) {
+      if (Array.isArray(pool)) {
+        const found = pool.find(v => v && v.id === videoId);
+        if (found) return found;
+      }
+    }
+    if (currentModalVideo && currentModalVideo.id === videoId) return currentModalVideo;
+    return null;
+  }
+
+  function toggleBookmark(videoId) {
+    if (!videoId) return;
+    if (bookmarkedIds.has(videoId)) {
+      bookmarkedIds.delete(videoId);
+      delete bookmarkedVideos[videoId];
+      showToast('ブックマークを解除しました');
+    } else {
+      bookmarkedIds.add(videoId);
+      const meta = findVideoMetaById(videoId);
+      if (meta) {
+        bookmarkedVideos[videoId] = {
+          id: meta.id,
+          title: meta.title || '',
+          channel: meta.channel || '',
+          channelId: meta.channelId || '',
+          channelAvatar: meta.channelAvatar || '',
+          duration: meta.duration || '',
+          publishedText: meta.publishedText || '',
+          addedAt: meta.addedAt || new Date().toISOString(),
+          thumbnail: meta.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          category: meta.category || 'architecture',
+          categoryLabel: meta.categoryLabel || ''
+        };
+      }
+      showToast('ブックマークに保存しました');
+    }
+    saveBookmarks();
+    renderAllViews();
+  }
+
+  // =================================================================
+  // 6. チップバー描画・横スクロール制御・YouTubeトピック切り替え
+  // =================================================================
+  function updateChipScrollButtons() {
+    if (!categoryFilterBar) return;
+    const { scrollLeft, scrollWidth, clientWidth } = categoryFilterBar;
+    const hasOverflowLeft = scrollLeft > 6;
+    const hasOverflowRight = scrollLeft + clientWidth < scrollWidth - 6;
+
+    if (chipScrollLeftWrap) {
+      if (hasOverflowLeft) chipScrollLeftWrap.classList.remove('hidden');
+      else chipScrollLeftWrap.classList.add('hidden');
+    }
+    if (chipScrollRightWrap) {
+      if (hasOverflowRight) chipScrollRightWrap.classList.remove('hidden');
+      else chipScrollRightWrap.classList.add('hidden');
+    }
+  }
+
+  if (chipScrollLeftBtn && categoryFilterBar) {
+    chipScrollLeftBtn.addEventListener('click', () => {
+      categoryFilterBar.scrollBy({ left: -280, behavior: 'smooth' });
+    });
+  }
+  if (chipScrollRightBtn && categoryFilterBar) {
+    chipScrollRightBtn.addEventListener('click', () => {
+      categoryFilterBar.scrollBy({ left: 280, behavior: 'smooth' });
+    });
+  }
+  if (categoryFilterBar) {
+    categoryFilterBar.addEventListener('scroll', updateChipScrollButtons, { passive: true });
+    categoryFilterBar.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        categoryFilterBar.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    }, { passive: false });
+  }
+  window.addEventListener('resize', updateChipScrollButtons);
+
+  function renderChipBar() {
+    if (!categoryFilterBar) return;
+
+    const chipsToRender =
+      currentDataMode === 'dummy'
+        ? DUMMY_CHIPS
+        : (currentYtChips && currentYtChips.length > 0 ? currentYtChips : DEFAULT_YOUTUBE_CHIPS);
+
+    // 現在の選択チップがリストに無ければ先頭（「すべて」）に戻す
+    const exists = chipsToRender.some(c => c.label === activeChipLabel);
+    if (!exists && chipsToRender.length > 0) {
+      activeChipLabel = chipsToRender[0].label;
+      currentChipVideos = null;
+    }
+
+    categoryFilterBar.innerHTML = '';
+
+    chipsToRender.forEach((chip) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isActive = !isBookmarkNavActive && chip.label === activeChipLabel;
+
+      let stateClass = '';
+      if (isActive) {
+        stateClass = chip.isRec ? 'chip-rec-active' : 'chip-active';
+      }
+      btn.className = `yt-chip-btn ${stateClass} px-3.5 py-1.5 rounded-lg text-xs font-medium flex-shrink-0 transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap`;
+      btn.setAttribute('data-chip-label', chip.label);
+
+      if (chip.isRec) {
+        btn.innerHTML = `
+          <svg class="w-3.5 h-3.5 ${isActive ? 'text-current' : 'text-amber-500'} flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          <span>${escapeHtml(chip.label)}</span>
+        `;
+      } else {
+        btn.textContent = chip.label;
+      }
+
+      if (isLoadingChipFeed && isActive) {
+        const spinner = document.createElement('span');
+        spinner.className = 'inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin ml-1';
+        btn.appendChild(spinner);
+      }
+
+      btn.addEventListener('click', () => selectChip(chip));
+      categoryFilterBar.appendChild(btn);
     });
 
-    // 件数表示の更新
-    const totalCountText = document.querySelector('main > div:nth-child(2) span, main p span');
-    if (totalCountText && totalCountText.textContent.includes('本')) {
-      totalCountText.textContent = `全 ${videoList.length} 本の${isReal ? 'YouTubeおすすめ動画' : '保存動画'}`;
+    requestAnimationFrame(updateChipScrollButtons);
+  }
+
+  function selectChip(chip) {
+    if (!chip) return;
+    isBookmarkNavActive = false;
+    activeChipLabel = chip.label;
+    resetFeedPagination();
+
+    if (currentDataMode === 'dummy') {
+      currentChipVideos = null;
+      renderChipBar();
+      renderAllViews();
+      return;
     }
+
+    // 「すべて」チップの場合
+    if (chip.isAll) {
+      currentChipVideos = null;
+      isLoadingChipFeed = false;
+      renderChipBar();
+      renderAllViews();
+      return;
+    }
+
+    // キャッシュがあれば即表示
+    if (chipFeedCache.has(chip.label)) {
+      currentChipVideos = chipFeedCache.get(chip.label);
+      isLoadingChipFeed = false;
+      renderChipBar();
+      renderAllViews();
+      return;
+    }
+
+    // 本物YouTube (Chrome拡張機能環境でtoken/browseIdがある場合)
+    const hasExtensionApi = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage;
+    if (hasExtensionApi && (chip.token || chip.browseId)) {
+      isLoadingChipFeed = true;
+      renderChipBar();
+      renderAllViews();
+
+      chrome.runtime.sendMessage({
+        action: 'FETCH_YOUTUBE_CHIP_FEED',
+        token: chip.token,
+        label: chip.label,
+        isAll: !!chip.isAll,
+        browseId: chip.browseId,
+        params: chip.params
+      }, (response) => {
+        isLoadingChipFeed = false;
+        if (response && response.success && Array.isArray(response.videos) && response.videos.length > 0) {
+          chipFeedCache.set(chip.label, response.videos);
+          if (response.continuation) {
+            chipContinuationMap.set(chip.label, response.continuation);
+          }
+          if (activeChipLabel === chip.label) {
+            currentChipVideos = response.videos;
+          }
+        } else {
+          // 取得できなかった場合でもローカルフィルタフォールバックに移行できるよう null
+          if (activeChipLabel === chip.label) {
+            currentChipVideos = null;
+          }
+          showToast(`「${chip.label}」のYouTubeフィードを取得できないためローカル表示します`);
+        }
+        renderChipBar();
+        renderAllViews();
+      });
+      return;
+    }
+
+    // ローカルプレビューやトークン無しチップの場合はローカルフィルタ表示
+    currentChipVideos = null;
+    renderChipBar();
+    renderAllViews();
+  }
+
+  // =================================================================
+  // 7. 動画リストのフィルタ＆4種ソート (新しい・古い・長い・短い)
+  // =================================================================
+  function matchChipLocally(video, chipLabel) {
+    if (!chipLabel || chipLabel === 'すべて' || chipLabel.toLowerCase() === 'all') return true;
+    const lbl = chipLabel.toLowerCase();
+    const cat = (video.category || '').toLowerCase();
+    const catLbl = (video.categoryLabel || '').toLowerCase();
+    const title = (video.title || '').toLowerCase();
+    const channel = (video.channel || '').toLowerCase();
+    const dur = (video.duration || '').toLowerCase();
+
+    if (chipLabel === 'おすすめ') return !!video.isRecommended;
+    if (chipLabel === '未視聴のみ') return (video.status || 'unwatched') === 'unwatched';
+    if (chipLabel === 'ショート' || lbl === 'shorts') return !!video.isShort;
+    if (chipLabel === 'ライブ') return /^(?:ライブ|live|配信中)$/i.test(dur) || title.includes('生配信') || title.includes('live');
+    if (chipLabel === '最近アップロードされた動画') {
+      const age = parsePublishedAgeSec(video.publishedText, video.addedAt, 999);
+      return age <= 7 * 86400;
+    }
+
+    if (cat === lbl || catLbl === lbl) return true;
+
+    const dummyMap = {
+      '建築・空間': 'architecture',
+      '映画・演出': 'cinema',
+      '自然・風景': 'nature',
+      '環境音楽・lo-fi': 'ambient'
+    };
+    if (dummyMap[lbl] && cat === dummyMap[lbl]) return true;
+
+    return title.includes(lbl) || channel.includes(lbl) || cat.includes(lbl);
+  }
+
+  function getActiveVideoList() {
+    let baseList = [];
+
+    if (currentDataMode === 'dummy') {
+      const combined = [...customVideos, ...DUMMY_VIDEOS];
+      baseList = combined.filter(v => matchChipLocally(v, activeChipLabel));
+    } else {
+      // 拡張機能環境では実データ未取得時にダミー(DEFAULT_REAL_VIDEOS)を挟まない
+      const realSource = (currentRealVideos && currentRealVideos.length > 0)
+        ? currentRealVideos
+        : (isExtensionEnv ? [] : DEFAULT_REAL_VIDEOS);
+      const seen = new Set();
+      const mergedAll = [];
+      [...customVideos, ...realSource].forEach(v => {
+        if (v && v.id && !seen.has(v.id)) {
+          seen.add(v.id);
+          mergedAll.push(v);
+        }
+      });
+
+      if (activeChipLabel === 'すべて' || activeChipLabel.toLowerCase() === 'all') {
+        baseList = mergedAll;
+      } else if (Array.isArray(currentChipVideos)) {
+        baseList = [...currentChipVideos];
+      } else {
+        baseList = mergedAll.filter(v => matchChipLocally(v, activeChipLabel));
+      }
+    }
+
+    // 左ナビ「ブックマーク」フィルタ
+    if (isBookmarkNavActive) {
+      const presentIds = new Set(baseList.map(v => v && v.id).filter(Boolean));
+      const extras = [];
+      bookmarkedIds.forEach(id => {
+        if (!presentIds.has(id) && bookmarkedVideos[id]) {
+          extras.push(bookmarkedVideos[id]);
+        }
+      });
+      if (extras.length > 0) {
+        baseList = [...baseList, ...extras];
+      }
+      baseList = baseList.filter(v => bookmarkedIds.has(v.id));
+    }
+
+    // キーワード検索フィルタ
+    if (currentSearchQuery) {
+      const q = currentSearchQuery.toLowerCase();
+      baseList = baseList.filter(v => {
+        const hay = `${v.title || ''} ${v.channel || ''} ${v.category || ''} ${v.categoryLabel || ''} ${v.publishedText || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    // ソート (新しい / 古い / 長い / 短い)
+    const indexed = baseList.map((video, idx) => ({
+      video,
+      idx,
+      ageSec: parsePublishedAgeSec(video.publishedText, video.addedAt, idx),
+      durSec: parseDurationToSec(video.duration)
+    }));
+
+    indexed.sort((a, b) => {
+      if (currentSort === 'newest') {
+        if (a.ageSec !== b.ageSec) return a.ageSec - b.ageSec;
+        return a.idx - b.idx;
+      }
+      if (currentSort === 'oldest') {
+        if (a.ageSec !== b.ageSec) return b.ageSec - a.ageSec;
+        return b.idx - a.idx;
+      }
+      if (currentSort === 'longest') {
+        const aKnown = a.durSec >= 0;
+        const bKnown = b.durSec >= 0;
+        if (aKnown && !bKnown) return -1;
+        if (!aKnown && bKnown) return 1;
+        if (aKnown && bKnown && a.durSec !== b.durSec) return b.durSec - a.durSec;
+        return a.idx - b.idx;
+      }
+      if (currentSort === 'shortest') {
+        const aKnown = a.durSec >= 0;
+        const bKnown = b.durSec >= 0;
+        if (aKnown && !bKnown) return -1;
+        if (!aKnown && bKnown) return 1;
+        if (aKnown && bKnown && a.durSec !== b.durSec) return a.durSec - b.durSec;
+        return a.idx - b.idx;
+      }
+      return a.idx - b.idx;
+    });
+
+    return indexed.map(item => item.video);
+  }
+
+  // =================================================================
+  // 8. 3ビュー完全レンダリング (グリッド / リスト)
+  // =================================================================
+  function getStatusMeta(v) {
+    if (v.status === 'watched') {
+      return {
+        label: '視聴済',
+        cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50'
+      };
+    }
+    if (v.status === 'playing') {
+      return {
+        label: '再生中',
+        cls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 border border-sky-200 dark:border-sky-800/50'
+      };
+    }
+    if (v.publishedText) {
+      return {
+        label: v.publishedText,
+        cls: 'bg-lenval-surface dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+      };
+    }
+    return {
+      label: '未視聴',
+      cls: 'bg-lenval-surface dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+    };
+  }
+
+  function isShortVideo(v) {
+    return !!(v && (v.isShort || /^(?:ショート|SHORTS?)$/i.test((v.duration || '').trim())));
+  }
+
+  function getCategoryDisplay(v) {
+    if (currentDataMode === 'dummy') {
+      return v.categoryLabel || v.category || 'Architecture';
+    }
+    if (isShortVideo(v)) {
+      return 'Shorts';
+    }
+    if (activeChipLabel && activeChipLabel !== 'すべて') {
+      return activeChipLabel;
+    }
+    return (v.category && v.category !== 'recommended') ? v.category : 'YouTube Feed';
+  }
+
+  const CHANNEL_AVATAR_PALETTE = [
+    '#3F6212', '#1D4ED8', '#7C2D12', '#6D28D9', '#0F766E', '#B45309', '#9D174D', '#374151'
+  ];
+
+  function getChannelAvatarBg(channelName) {
+    const str = String(channelName || 'Y');
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      hash = ((hash << 5) - hash) + str.charCodeAt(i);
+      hash |= 0;
+    }
+    return CHANNEL_AVATAR_PALETTE[Math.abs(hash) % CHANNEL_AVATAR_PALETTE.length];
+  }
+
+  function createYouTubeVideoCard(v, index) {
+    const card = document.createElement('div');
+    card.className = 'yt-video-card group cursor-pointer flex flex-col';
+    card.setAttribute('data-video-id', v.id);
+    card.setAttribute('data-title', v.title || '');
+    card.setAttribute('data-channel', v.channel || '');
+    card.setAttribute('data-order', String(index + 1));
+
+    const isBookmarked = bookmarkedIds.has(v.id);
+    const isLive = /^(?:ライブ|LIVE|配信中)$/i.test((v.duration || '').trim());
+    const channelName = v.channel || 'YouTube';
+    const initialChar = channelName.trim().charAt(0).toUpperCase() || 'Y';
+    const avatarBg = getChannelAvatarBg(channelName);
+
+    const avatarHtml = v.channelAvatar
+      ? `<img src="${escapeHtml(v.channelAvatar)}" alt="${escapeHtml(channelName)}" class="w-9 h-9 rounded-full object-cover flex-shrink-0 bg-stone-800">`
+      : `<div class="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center text-white text-xs font-semibold select-none" style="background-color:${avatarBg}">${escapeHtml(initialChar)}</div>`;
+
+    const durBadge = v.duration
+      ? `<span class="${isLive ? 'yt-live-badge bg-red-600' : 'yt-duration-badge bg-black/80'} absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[11px] font-medium font-mono text-white leading-tight tracking-tight">${escapeHtml(v.duration)}</span>`
+      : '';
+
+    const metaLine = [v.viewsText, v.publishedText].filter(Boolean).join(' ・ ');
+
+    card.innerHTML = `
+      <div class="yt-thumb-wrap relative aspect-video w-full">
+        <img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}"
+             data-fallback="${FALLBACK_THUMB}"
+             alt="${escapeHtml(v.title)}"
+             class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
+        ${durBadge}
+        <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+          <div class="w-11 h-11 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
+            <i data-lucide="play" class="w-5 h-5 fill-current ml-0.5"></i>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-start gap-3 pt-3 pr-1">
+        ${avatarHtml}
+        <div class="flex-1 min-w-0">
+          <h3 class="text-[14px] font-medium leading-[1.35] line-clamp-2 text-lenval-dark dark:text-[#F1F1F1] group-hover:text-black dark:group-hover:text-white">
+            ${escapeHtml(v.title)}
+          </h3>
+          <p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] mt-1 truncate">
+            ${escapeHtml(channelName)}
+          </p>
+          ${metaLine ? `<p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] truncate">${escapeHtml(metaLine)}</p>` : ''}
+        </div>
+        <button type="button" data-action="bookmark" data-video-id="${escapeHtml(v.id)}" class="yt-action-btn p-1.5 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 ${isBookmarked ? 'text-amber-500 dark:text-amber-400' : 'text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100'}" title="ブックマーク">
+          <i data-lucide="bookmark" class="w-4 h-4 ${isBookmarked ? 'fill-current' : ''}"></i>
+        </button>
+      </div>
+    `;
+
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action]')) return;
+      playVideo(v);
+    });
+
+    return card;
+  }
+
+  function createShortVerticalCard(v) {
+    const card = document.createElement('div');
+    card.className = 'shorts-grid-card group cursor-pointer flex flex-col';
+    card.setAttribute('data-video-id', v.id);
+    card.setAttribute('data-title', v.title || '');
+
+    const isBookmarked = bookmarkedIds.has(v.id);
+    const subText = v.viewsText || v.publishedText || 'YouTube Shorts';
+    const fallbackHq = `https://i.ytimg.com/vi/${escapeHtml(v.id)}/hqdefault.jpg`;
+
+    card.innerHTML = `
+      <div class="relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
+        <img src="${escapeHtml(v.thumbnail || fallbackHq)}"
+             data-fallback="${fallbackHq}"
+             alt="${escapeHtml(v.title)}"
+             class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
+        <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+          <div class="w-10 h-10 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
+            <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
+          </div>
+        </div>
+      </div>
+      <div class="pt-2.5 flex items-start justify-between gap-1.5">
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <h3 class="text-[13px] font-medium leading-snug line-clamp-2 text-lenval-dark dark:text-[#F1F1F1]">
+            ${escapeHtml(v.title)}
+          </h3>
+          <p class="text-[12px] text-lenval-muted dark:text-[#AAAAAA] truncate">${escapeHtml(subText)}</p>
+        </div>
+        <button type="button" data-action="bookmark" data-video-id="${escapeHtml(v.id)}" class="p-1 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 ${isBookmarked ? 'text-amber-500 dark:text-amber-400' : 'text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100'}" title="ブックマーク">
+          <i data-lucide="bookmark" class="w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}"></i>
+        </button>
+      </div>
+    `;
+
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action]')) return;
+      playVideo(v);
+    });
+
+    return card;
+  }
+
+  function createShortsShelfElement(shortsSlice, shelfIndex) {
+    const section = document.createElement('section');
+    section.className = 'yt-shorts-shelf space-y-4 py-5 border-y border-lenval-border/70 dark:border-stone-800/90';
+    section.setAttribute('data-shelf-index', String(shelfIndex));
+
+    const header = document.createElement('div');
+    header.className = 'flex items-center justify-between';
+    header.innerHTML = `
+      <div class="flex items-center gap-2.5">
+        <svg class="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" fill="none">
+          <path d="M17.77 10.32l-1.2-.5L17.77 9c1.07-.6 1.45-1.95.85-3.02-.6-1.07-1.95-1.45-3.02-.85L6.57 10.2c-1.07.6-1.45 1.95-.85 3.02.27.48.69.84 1.2 1.03l1.2.5-1.2.82c-1.07.6-1.45 1.95-.85 3.02.6 1.07 1.95 1.45 3.02.85l9.03-5.07c1.07-.6 1.45-1.95.85-3.02-.27-.48-.69-.84-1.2-1.03z" fill="#FF0000"/>
+          <path d="M10 15V9l5 3-5 3z" fill="#FFFFFF"/>
+        </svg>
+        <h2 class="yt-shelf-title text-[18px] font-bold tracking-tight text-lenval-dark dark:text-[#F1F1F1]">ショート</h2>
+      </div>
+    `;
+    section.appendChild(header);
+
+    const grid = document.createElement('div');
+    if (currentShortsCols !== 'auto') {
+      grid.className = 'yt-shorts-grid grid gap-4';
+      grid.style.gridTemplateColumns = `repeat(${parseInt(currentShortsCols, 10)}, minmax(0, 1fr))`;
+    } else {
+      grid.className = 'yt-shorts-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4';
+    }
+    shortsSlice.forEach(v => grid.appendChild(createShortVerticalCard(v)));
+    section.appendChild(grid);
+
+    return section;
+  }
+
+  function renderGridView(videos) {
+    const streamContainer = document.getElementById('gridFeedStream');
+    const statusBox = document.getElementById('gridLoadingOrEmpty');
+    const countEl = document.getElementById('gridCountText');
+
+    const allNormal = videos.filter(v => !isShortVideo(v));
+    const allShorts = videos.filter(v => isShortVideo(v));
+    const normalVideos = allNormal.slice(0, visibleNormalLimit);
+    const shortVideos = allShorts.slice(0, visibleShortsLimit);
+
+    if (countEl) {
+      if (isInitialSyncing && videos.length === 0) {
+        countEl.textContent = 'YouTubeから最新一覧を読み込み中...';
+      } else if (allShorts.length > 0 && allNormal.length > 0) {
+        const shownTotal = normalVideos.length + shortVideos.length;
+        countEl.innerHTML = `表示中 <strong class="text-lenval-dark dark:text-stone-100 font-semibold">${shownTotal}</strong> 本（動画 ${normalVideos.length} ・ ショート ${shortVideos.length}）`;
+      } else {
+        const labelSuffix = isBookmarkNavActive
+          ? 'ブックマーク動画'
+          : (currentDataMode === 'real' ? `YouTube動画 (${escapeHtml(activeChipLabel)})` : '保存動画');
+        countEl.innerHTML = `全 <strong class="text-lenval-dark dark:text-stone-100 font-semibold">${videos.length}</strong> 本の${labelSuffix}`;
+      }
+    }
+
+    if (!streamContainer) return;
+
+    if (isLoadingChipFeed || (isInitialSyncing && videos.length === 0)) {
+      const msg = isLoadingChipFeed
+        ? `「${escapeHtml(activeChipLabel)}」の動画をYouTubeから取得中...`
+        : 'YouTubeから最新のフィードを取得中...';
+      streamContainer.innerHTML = '';
+      if (statusBox) {
+        statusBox.classList.remove('hidden');
+        statusBox.innerHTML = `
+          <div class="py-16 flex flex-col items-center justify-center gap-3 text-lenval-muted dark:text-stone-400 text-xs">
+            <div class="w-6 h-6 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></div>
+            <span>${msg}</span>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    if (videos.length === 0) {
+      streamContainer.innerHTML = '';
+      if (statusBox) {
+        statusBox.classList.remove('hidden');
+        statusBox.innerHTML = `
+          <div class="py-16 text-center text-xs text-lenval-muted dark:text-stone-400 border border-dashed border-lenval-border dark:border-stone-800 rounded-xl">
+            該当する動画がありません。上部の「一覧を更新」またはアカウント設定からYouTubeを同期してください。
+          </div>
+        `;
+      }
+      return;
+    }
+
+    if (statusBox) {
+      statusBox.classList.add('hidden');
+      statusBox.innerHTML = '';
+    }
+
+    streamContainer.innerHTML = '';
+
+    // ショートのみのフィードの場合
+    if (normalVideos.length === 0 && shortVideos.length > 0) {
+      streamContainer.appendChild(createShortsShelfElement(shortVideos, 0));
+      attachImgFallback(streamContainer);
+      return;
+    }
+
+    // YouTube本家風インターリーブ: 動画2行 → ショート棚1行 → 動画2行 → ショート棚1行 ...
+    const normalChunkSize = getNormalChunkSize();
+    const shortsShelfSize = getShortsShelfSize();
+    let nIdx = 0;
+    let sIdx = 0;
+    let blockIndex = 0;
+    let shelfIndex = 0;
+
+    while (nIdx < normalVideos.length || sIdx < shortVideos.length) {
+      if (nIdx < normalVideos.length) {
+        const chunk = normalVideos.slice(nIdx, nIdx + normalChunkSize);
+        const videoGrid = document.createElement('div');
+        if (currentVideoCols !== 'auto') {
+          videoGrid.className = 'yt-video-grid-block grid gap-x-4 gap-y-8';
+          videoGrid.style.gridTemplateColumns = `repeat(${parseInt(currentVideoCols, 10)}, minmax(0, 1fr))`;
+        } else {
+          videoGrid.className = 'yt-video-grid-block grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-8';
+        }
+        videoGrid.setAttribute('data-block-index', String(blockIndex++));
+        chunk.forEach((v, i) => videoGrid.appendChild(createYouTubeVideoCard(v, nIdx + i)));
+        streamContainer.appendChild(videoGrid);
+        nIdx += chunk.length;
+      }
+
+      if (sIdx < shortVideos.length) {
+        const shelfChunk = shortVideos.slice(sIdx, sIdx + shortsShelfSize);
+        streamContainer.appendChild(createShortsShelfElement(shelfChunk, shelfIndex++));
+        sIdx += shelfChunk.length;
+      }
+    }
+
+    attachImgFallback(streamContainer);
+  }
+
+  function buildLibraryRow(v, isShort) {
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-lenval-surface/40 dark:hover:bg-stone-900/30 transition-colors group cursor-pointer';
+
+    const isBookmarked = bookmarkedIds.has(v.id);
+    const statusMeta = getStatusMeta(v);
+    const catDisp = getCategoryDisplay(v);
+    const ytUrl = isShort
+      ? `https://www.youtube.com/shorts/${encodeURIComponent(v.id)}`
+      : `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`;
+    const lenCell = isShort
+      ? '<span class="shorts-badge inline-block px-2 py-0.5 rounded bg-red-600 text-[10px] font-semibold text-white">Shorts</span>'
+      : escapeHtml(v.duration || '--:--');
+    const thumbBox = isShort
+      ? `<img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}" data-fallback="https://i.ytimg.com/vi/${escapeHtml(v.id)}/hqdefault.jpg" class="w-14 h-20 object-cover rounded border border-lenval-border dark:border-stone-800 flex-shrink-0" alt="Short">`
+      : `<img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}" data-fallback="${FALLBACK_THUMB}" class="w-32 h-[72px] object-cover rounded border border-lenval-border dark:border-stone-800 flex-shrink-0" alt="Thumb">`;
+    const subLabel = isShort ? (v.viewsText || statusMeta.label) : statusMeta.label;
+
+    tr.innerHTML = `
+      <td class="py-3 px-4 text-center">
+        <div class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 flex items-center justify-center group-hover:bg-black group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-black transition-colors mx-auto">
+          <i data-lucide="play" class="w-3 h-3 fill-current ml-0.5"></i>
+        </div>
+      </td>
+      <td class="py-3 px-4">
+        <div class="flex items-center gap-3">
+          ${thumbBox}
+          <div class="min-w-0">
+            <p class="font-medium text-lenval-dark dark:text-stone-100 group-hover:underline line-clamp-1">${escapeHtml(v.title)}</p>
+            <span class="text-[10px] text-lenval-muted dark:text-stone-400">${escapeHtml(subLabel)}</span>
+          </div>
+        </div>
+      </td>
+      <td class="py-3 px-4 text-lenval-muted dark:text-stone-400 max-w-[180px] truncate">${escapeHtml(v.channel || 'YouTube')}</td>
+      <td class="py-3 px-4">
+        <span class="px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-[10px] whitespace-nowrap">${escapeHtml(catDisp)}</span>
+      </td>
+      <td class="py-3 px-4 text-center font-mono text-lenval-muted dark:text-stone-400 whitespace-nowrap">${lenCell}</td>
+      <td class="py-3 px-4 text-right whitespace-nowrap">
+        <div class="inline-flex items-center gap-1.5">
+          <button type="button" data-action="bookmark" data-video-id="${escapeHtml(v.id)}" class="p-1.5 rounded hover:bg-stone-200/70 dark:hover:bg-stone-800 transition-colors ${isBookmarked ? 'text-amber-500 dark:text-amber-400' : 'text-lenval-muted dark:text-stone-400'}" title="ブックマーク">
+            <i data-lucide="bookmark" class="w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}"></i>
+          </button>
+          <a href="${ytUrl}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="p-1.5 rounded hover:bg-stone-200/70 dark:hover:bg-stone-800 text-lenval-muted hover:text-black dark:text-stone-400 dark:hover:text-white transition-colors" title="YouTubeで開く">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+      </td>
+    `;
+
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action]')) return;
+      playVideo(v);
+    });
+
+    return tr;
+  }
+
+  function renderLibraryView(videos) {
+    const tbody = document.getElementById('libraryTableBody');
+    const totalEl = document.getElementById('libraryTotalCount');
+    const bmCountEl = document.getElementById('libraryUnwatchedCount');
+
+    if (totalEl) totalEl.textContent = `${videos.length}本`;
+    if (bmCountEl) bmCountEl.textContent = `${bookmarkedIds.size}本`;
+    if (!tbody) return;
+
+    if (isLoadingChipFeed || (isInitialSyncing && videos.length === 0)) {
+      const msg = isLoadingChipFeed
+        ? `「${escapeHtml(activeChipLabel)}」のリストを読み込み中...`
+        : 'YouTubeから最新のリストを取得中...';
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">
+            <div class="inline-flex items-center gap-2">
+              <span class="w-4 h-4 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></span>
+              <span>${msg}</span>
+            </div>
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    if (videos.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">
+            該当する動画がありません。
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    const normalVideos = videos.filter(v => !isShortVideo(v));
+    const shortVideos = videos.filter(v => isShortVideo(v));
+
+    tbody.innerHTML = '';
+
+    normalVideos.forEach((v) => tbody.appendChild(buildLibraryRow(v, false)));
+
+    if (shortVideos.length > 0) {
+      const sepRow = document.createElement('tr');
+      sepRow.className = 'bg-lenval-surface/70 dark:bg-stone-900/70';
+      sepRow.innerHTML = `
+        <td colspan="6" class="py-2 px-4 text-xs font-semibold text-lenval-dark dark:text-stone-200">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none">
+              <path d="M17.77 10.32l-1.2-.5L17.77 9c1.07-.6 1.45-1.95.85-3.02-.6-1.07-1.95-1.45-3.02-.85L6.57 10.2c-1.07.6-1.45 1.95-.85 3.02.27.48.69.84 1.2 1.03l1.2.5-1.2.82c-1.07.6-1.45 1.95-.85 3.02.6 1.07 1.95 1.45 3.02.85l9.03-5.07c1.07-.6 1.45-1.95.85-3.02-.27-.48-.69-.84-1.2-1.03z" fill="#FF0000"/>
+              <path d="M10 15V9l5 3-5 3z" fill="#FFFFFF"/>
+            </svg>
+            <span>Shorts (${shortVideos.length}本)</span>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(sepRow);
+      shortVideos.forEach((v) => tbody.appendChild(buildLibraryRow(v, true)));
+    }
+
+    attachImgFallback(tbody);
+  }
+
+  const feedLoadMoreSentinel = document.getElementById('feedLoadMoreSentinel');
+  const feedLoadMoreSpinner = document.getElementById('feedLoadMoreSpinner');
+  const feedLoadMoreBtn = document.getElementById('feedLoadMoreBtn');
+  const feedEndNotice = document.getElementById('feedEndNotice');
+
+  function updateLoadMoreSentinel(videos) {
+    if (!feedLoadMoreSentinel) return;
+    if (isFolderPageActive) {
+      feedLoadMoreSentinel.classList.add('hidden');
+      return;
+    }
+    if (isLoadingChipFeed || (isInitialSyncing && videos.length === 0) || videos.length === 0) {
+      feedLoadMoreSentinel.classList.add('hidden');
+      return;
+    }
+
+    const totalNormal = videos.filter(v => !isShortVideo(v)).length;
+    const totalShorts = videos.filter(v => isShortVideo(v)).length;
+    const hasLocalMore = visibleNormalLimit < totalNormal || visibleShortsLimit < totalShorts;
+    const hasRemoteMore = !!(isExtensionEnv && getActiveContinuationToken());
+
+    feedLoadMoreSentinel.classList.remove('hidden');
+
+    if (isLoadingMoreFeed) {
+      if (feedLoadMoreSpinner) {
+        feedLoadMoreSpinner.classList.remove('hidden');
+        feedLoadMoreSpinner.classList.add('flex');
+      }
+      if (feedLoadMoreBtn) feedLoadMoreBtn.classList.add('hidden');
+      if (feedEndNotice) feedEndNotice.classList.add('hidden');
+    } else if (hasLocalMore || hasRemoteMore) {
+      if (feedLoadMoreSpinner) {
+        feedLoadMoreSpinner.classList.add('hidden');
+        feedLoadMoreSpinner.classList.remove('flex');
+      }
+      if (feedLoadMoreBtn) feedLoadMoreBtn.classList.remove('hidden');
+      if (feedEndNotice) feedEndNotice.classList.add('hidden');
+    } else {
+      if (feedLoadMoreSpinner) {
+        feedLoadMoreSpinner.classList.add('hidden');
+        feedLoadMoreSpinner.classList.remove('flex');
+      }
+      if (feedLoadMoreBtn) feedLoadMoreBtn.classList.add('hidden');
+      if (feedEndNotice) feedEndNotice.classList.remove('hidden');
+    }
+  }
+
+  function loadMoreFeed() {
+    if (isLoadingMoreFeed || isLoadingChipFeed || isInitialSyncing) return;
+
+    const videos = getActiveVideoList();
+    const totalNormal = videos.filter(v => !isShortVideo(v)).length;
+    const totalShorts = videos.filter(v => isShortVideo(v)).length;
+    const hasLocalMore = visibleNormalLimit < totalNormal || visibleShortsLimit < totalShorts;
+    const remoteToken = isExtensionEnv ? getActiveContinuationToken() : null;
+
+    // 1. まず手元に未表示のアイテムがあれば即座に次の「動画→ショート」チャンクを展開
+    if (hasLocalMore) {
+      visibleNormalLimit += getNormalChunkSize();
+      visibleShortsLimit += getShortsShelfSize();
+      renderAllViews();
+      return;
+    }
+
+    // 2. 拡張機能環境で YouTube continuation トークンがあれば次のページを YouTube から自動取得
+    if (remoteToken && chrome.runtime && chrome.runtime.sendMessage) {
+      isLoadingMoreFeed = true;
+      updateLoadMoreSentinel(videos);
+
+      const targetChipLabel = activeChipLabel;
+      chrome.runtime.sendMessage({
+        action: 'FETCH_MORE_YOUTUBE_FEED',
+        token: remoteToken,
+        label: targetChipLabel
+      }, (response) => {
+        isLoadingMoreFeed = false;
+        if (response && response.success && Array.isArray(response.videos) && response.videos.length > 0) {
+          const isAllActive = targetChipLabel === 'すべて' || targetChipLabel.toLowerCase() === 'all';
+          if (isAllActive) {
+            const seen = new Set(currentRealVideos.map(v => v.id));
+            const appended = response.videos.filter(v => v && v.id && !seen.has(v.id));
+            currentRealVideos = [...currentRealVideos, ...appended];
+            homeContinuationToken = response.continuation || null;
+          } else {
+            const prev = chipFeedCache.get(targetChipLabel) || currentChipVideos || [];
+            const seen = new Set(prev.map(v => v.id));
+            const appended = response.videos.filter(v => v && v.id && !seen.has(v.id));
+            const merged = [...prev, ...appended];
+            chipFeedCache.set(targetChipLabel, merged);
+            chipContinuationMap.set(targetChipLabel, response.continuation || null);
+            if (activeChipLabel === targetChipLabel) {
+              currentChipVideos = merged;
+            }
+          }
+          visibleNormalLimit += getNormalChunkSize();
+          visibleShortsLimit += getShortsShelfSize();
+        } else {
+          // これ以上続きがない場合はトークンをクリア
+          setActiveContinuationToken(null);
+        }
+        renderAllViews();
+      });
+    }
+  }
+
+  if (feedLoadMoreBtn) {
+    feedLoadMoreBtn.addEventListener('click', () => loadMoreFeed());
+  }
+
+  if (feedLoadMoreSentinel && typeof IntersectionObserver !== 'undefined') {
+    const feedObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          loadMoreFeed();
+        }
+      });
+    }, { rootMargin: '450px 0px' });
+    feedObserver.observe(feedLoadMoreSentinel);
+  }
+
+  function renderAllViews() {
+    const videos = getActiveVideoList();
+    renderGridView(videos);
+    renderLibraryView(videos);
+    updateLoadMoreSentinel(videos);
+    if (isFolderPageActive) renderFolderVideos();
 
     if (typeof lucide !== 'undefined' && lucide.createIcons) {
       lucide.createIcons();
     }
   }
 
-  // データモードの適用 (本物 or テスト用ダミー)
-  function applyDataMode(mode, showNotification = false) {
+  // =================================================================
+  // 9. 表示スタイル切り替え (グリッド / リスト)
+  // =================================================================
+  const views = {
+    cinematic: { el: viewCinematic, btn: tabBtnCinematic },
+    library: { el: viewLibrary, btn: tabBtnLibrary }
+  };
+
+  function switchHomeView(activeName) {
+    if (!views[activeName]) activeName = 'cinematic';
+    currentViewMode = activeName;
+    try {
+      localStorage.setItem('tubeFolio_view_mode', activeName);
+    } catch (e) {}
+
+    Object.keys(views).forEach(key => {
+      const item = views[key];
+      if (!item.el || !item.btn) return;
+      if (key === activeName) {
+        item.el.classList.remove('hidden');
+        item.btn.className = 'home-view-tab px-3 py-1 rounded-full font-medium transition-all flex items-center gap-1.5 bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-sm cursor-pointer';
+      } else {
+        item.el.classList.add('hidden');
+        item.btn.className = 'home-view-tab px-3 py-1 rounded-full font-medium transition-all flex items-center gap-1.5 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer';
+      }
+    });
+
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+      lucide.createIcons();
+    }
+  }
+
+  if (tabBtnCinematic) tabBtnCinematic.addEventListener('click', () => switchHomeView('cinematic'));
+  if (tabBtnLibrary) tabBtnLibrary.addEventListener('click', () => switchHomeView('library'));
+
+  // 初期表示ビュー復元
+  switchHomeView(currentViewMode);
+
+  // =================================================================
+  // 10. ソート & 検索イベント
+  // =================================================================
+  if (sortSelect) {
+    sortSelect.addEventListener('change', (e) => {
+      currentSort = e.target.value;
+      resetFeedPagination();
+      renderAllViews();
+    });
+  }
+
+  if (toolbarSearchInput) {
+    toolbarSearchInput.addEventListener('input', (e) => {
+      currentSearchQuery = e.target.value.trim();
+      resetFeedPagination();
+      renderAllViews();
+    });
+  }
+
+  // =================================================================
+  // 11. データモード切り替え (本物YouTube ⇔ テスト用ダミー)
+  // =================================================================
+  function applyDataMode(mode) {
     currentDataMode = mode;
     try {
       localStorage.setItem('tubeFolio_data_mode', mode);
     } catch (e) {}
 
-    if (mode === 'dummy') {
-      if (menuTestBadge) {
+    activeChipLabel = 'すべて';
+    currentChipVideos = null;
+    isBookmarkNavActive = false;
+    resetFeedPagination();
+
+    if (menuTestBadge) {
+      if (mode === 'dummy') {
         menuTestBadge.textContent = 'ダミー';
         menuTestBadge.className = 'text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium whitespace-nowrap flex-shrink-0';
-      }
-      renderVideoList(DUMMY_VIDEOS, false);
-    } else {
-      if (menuTestBadge) {
+      } else {
         menuTestBadge.textContent = '本物YouTube';
         menuTestBadge.className = 'text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium whitespace-nowrap flex-shrink-0';
       }
-      const listToRender = (currentRealVideos && currentRealVideos.length > 0) ? currentRealVideos : DEFAULT_REAL_VIDEOS;
-      renderVideoList(listToRender, true);
     }
+
+    renderChipBar();
+    renderAllViews();
   }
 
-  // テスト用ダミー切り替えボタンのクリックイベント
   if (menuTestDummyBtn) {
     menuTestDummyBtn.addEventListener('click', () => {
       closeSettingsMenu(true);
       const nextMode = (currentDataMode === 'real') ? 'dummy' : 'real';
-      applyDataMode(nextMode, true);
+      applyDataMode(nextMode);
     });
   }
 
   // =================================================================
-  // 9. YouTube 動画再生モーダル
+  // 12. 環境設定 (再生方法切替) & YouTube 動画再生
   // =================================================================
-  function openVideoModal(videoId, title, channel) {
+  function applyPlaybackMode(mode, notify = false) {
+    currentPlaybackMode = mode === 'youtube_tab' ? 'youtube_tab' : 'internal';
+    try {
+      localStorage.setItem('tubeFolio_playback_mode', currentPlaybackMode);
+    } catch (e) {}
+    if (isExtensionEnv) {
+      chrome.storage.local.set({ tubeFolio_playback_mode: currentPlaybackMode }).catch(() => {});
+    }
+
+    document.querySelectorAll('[data-playback-option]').forEach((btn) => {
+      const opt = btn.getAttribute('data-playback-option');
+      const isSelected = opt === currentPlaybackMode;
+      btn.classList.toggle('option-active', isSelected);
+      const innerDot = btn.querySelector('.playback-radio-dot > span');
+      if (innerDot) {
+        innerDot.classList.toggle('hidden', !isSelected);
+      }
+    });
+
+    if (playbackModeHint) {
+      playbackModeHint.textContent = currentPlaybackMode === 'youtube_tab'
+        ? 'カードをクリックするとYouTubeの新しいタブで開きます'
+        : 'カードをクリックすると内部プレイヤーで再生されます';
+    }
+
+    if (notify) {
+      showToast(
+        currentPlaybackMode === 'youtube_tab'
+          ? '再生設定: YouTubeで新しいタブで再生'
+          : '再生設定: 内部プレイヤーで再生'
+      );
+    }
+  }
+
+  function applyGridColumns(videoCols, shortsCols, notify = false) {
+    const nextV = VALID_VIDEO_COLS.has(String(videoCols)) ? String(videoCols) : currentVideoCols;
+    const nextS = VALID_SHORTS_COLS.has(String(shortsCols)) ? String(shortsCols) : currentShortsCols;
+    const changed = nextV !== currentVideoCols || nextS !== currentShortsCols;
+    currentVideoCols = nextV;
+    currentShortsCols = nextS;
+
+    try {
+      localStorage.setItem('tubeFolio_video_cols', currentVideoCols);
+      localStorage.setItem('tubeFolio_shorts_cols', currentShortsCols);
+    } catch (e) {}
+    if (isExtensionEnv) {
+      chrome.storage.local.set({
+        tubeFolio_video_cols: currentVideoCols,
+        tubeFolio_shorts_cols: currentShortsCols
+      }).catch(() => {});
+    }
+
+    if (videoColsSelect) videoColsSelect.value = currentVideoCols;
+    if (shortsColsSelect) shortsColsSelect.value = currentShortsCols;
+    if (settingsVideoColsLabel) {
+      settingsVideoColsLabel.textContent = currentVideoCols === 'auto' ? '自動' : `${currentVideoCols}列`;
+    }
+    if (settingsShortsColsLabel) {
+      settingsShortsColsLabel.textContent = currentShortsCols === 'auto' ? '自動' : `${currentShortsCols}列`;
+    }
+
+    document.querySelectorAll('[data-video-cols]').forEach((btn) => {
+      const val = btn.getAttribute('data-video-cols');
+      btn.classList.toggle('option-active', val === currentVideoCols);
+    });
+    document.querySelectorAll('[data-shorts-cols]').forEach((btn) => {
+      const val = btn.getAttribute('data-shorts-cols');
+      btn.classList.toggle('option-active', val === currentShortsCols);
+    });
+
+    if (changed) {
+      resetFeedPagination();
+      renderAllViews();
+    }
+
+    if (notify) {
+      const vText = currentVideoCols === 'auto' ? '自動' : `${currentVideoCols}列`;
+      const sText = currentShortsCols === 'auto' ? '自動' : `${currentShortsCols}列`;
+      showToast(`表示列数: 動画 ${vText} / ショート ${sText}`);
+    }
+  }
+
+  function openSettingsModal() {
+    if (!settingsModal) return;
+    applyPlaybackMode(currentPlaybackMode, false);
+    applyGridColumns(currentVideoCols, currentShortsCols, false);
+    settingsModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function closeSettingsModal() {
+    if (!settingsModal) return;
+    settingsModal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  if (menuSettingsBtn) {
+    menuSettingsBtn.addEventListener('click', () => {
+      closeSettingsMenu(true);
+      openSettingsModal();
+    });
+  }
+  if (settingsModalCloseBtn) {
+    settingsModalCloseBtn.addEventListener('click', closeSettingsModal);
+  }
+  if (settingsModal) {
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettingsModal();
+    });
+  }
+  document.querySelectorAll('[data-playback-option]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const opt = btn.getAttribute('data-playback-option');
+      applyPlaybackMode(opt, true);
+    });
+  });
+  applyPlaybackMode(currentPlaybackMode, false);
+
+  if (videoColsSelect) {
+    videoColsSelect.addEventListener('change', (e) => {
+      applyGridColumns(e.target.value, currentShortsCols, true);
+    });
+  }
+  if (shortsColsSelect) {
+    shortsColsSelect.addEventListener('change', (e) => {
+      applyGridColumns(currentVideoCols, e.target.value, true);
+    });
+  }
+  document.querySelectorAll('[data-video-cols]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyGridColumns(btn.getAttribute('data-video-cols'), currentShortsCols, true);
+    });
+  });
+  document.querySelectorAll('[data-shorts-cols]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyGridColumns(currentVideoCols, btn.getAttribute('data-shorts-cols'), true);
+    });
+  });
+  applyGridColumns(currentVideoCols, currentShortsCols, false);
+
+  function playVideo(video) {
+    if (!video || !video.id) return;
+    const isShort = !!video.isShort || /^(?:ショート|SHORTS?)$/i.test((video.duration || '').trim());
+    if (currentPlaybackMode === 'youtube_tab') {
+      const url = isShort
+        ? `https://www.youtube.com/shorts/${encodeURIComponent(video.id)}`
+        : `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    openVideoModal(video.id, video.title, video.channel, isShort, video.channelId || null);
+  }
+
+  function openVideoModal(videoId, title, channel, isShort = false, channelId = null) {
     if (!videoPlayerModal) return;
+    currentModalVideo = { id: videoId, title, channel, isShort, channelId };
+
     if (modalVideoTitle) modalVideoTitle.textContent = title || 'YouTube Video';
     if (modalVideoChannel) modalVideoChannel.textContent = channel || 'TubeFolio';
     const modalOpenYoutubeLink = document.getElementById('modalOpenYoutubeLink');
     if (modalOpenYoutubeLink) {
-      modalOpenYoutubeLink.href = `https://www.youtube.com/watch?v=${videoId}`;
+      modalOpenYoutubeLink.href = isShort
+        ? `https://www.youtube.com/shorts/${videoId}`
+        : `https://www.youtube.com/watch?v=${videoId}`;
     }
     if (modalYoutubeIframe) {
       modalYoutubeIframe.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -690,70 +2055,46 @@ document.addEventListener('DOMContentLoaded', () => {
     videoPlayerModal.classList.add('hidden');
     if (modalYoutubeIframe) modalYoutubeIframe.src = '';
     document.body.style.overflow = '';
+    currentModalVideo = null;
   }
-
-  // 動画カードクリック（グリッドビュー）
-  document.querySelectorAll('.video-grid-card').forEach(card => {
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('[data-action]')) return;
-      const vid = card.getAttribute('data-video-id') || 'L_LUpnjgPso';
-      const title = card.getAttribute('data-title') || '';
-      const channel = card.getAttribute('data-channel') || '';
-      openVideoModal(vid, title, channel);
-    });
-  });
-
-  // マガジンビュー動画クリック
-  const magazineCards = [
-    { selector: '#viewMagazine .grid > div:first-child', vid: 'L_LUpnjgPso', title: 'Minimalist Architecture: Sacred Spaces in Silence', channel: 'ArchDaily' },
-    { selector: '#viewMagazine .grid > div:nth-child(2) > div:first-child', vid: 'LXb3EKWsInQ', title: 'Untouched Earth — 4K Wilderness & Cinematography', channel: 'National Cinema' },
-    { selector: '#viewMagazine .grid > div:nth-child(2) > div:nth-child(2)', vid: 'EngW7tLk6R8', title: 'Rain in Tokyo — Ambient Street Sounds & Visuals', channel: 'Tokyo Narrative Lab' },
-    { selector: '#viewMagazine .grid > div:nth-child(2) > div:nth-child(3)', vid: '5qap5aO4i9A', title: 'Nordic Modernist Living — Studio Apartment Philosophy', channel: 'Design Anthology' }
-  ];
-  magazineCards.forEach(item => {
-    const el = document.querySelector(item.selector);
-    if (el) {
-      el.addEventListener('click', (e) => {
-        if (e.target.closest('[data-action]')) return;
-        openVideoModal(item.vid, item.title, item.channel);
-      });
-    }
-  });
-
-  // ライブラリビュー テーブル行クリック
-  const libraryRows = [
-    { selector: '#libraryTableBody tr:nth-child(1)', vid: 'L_LUpnjgPso', title: 'Minimalist Architecture: Sacred Spaces in Silence', channel: 'ArchDaily' },
-    { selector: '#libraryTableBody tr:nth-child(2)', vid: 'LXb3EKWsInQ', title: 'Untouched Earth — 4K Wilderness & Cinematography', channel: 'National Cinema' },
-    { selector: '#libraryTableBody tr:nth-child(3)', vid: 'EngW7tLk6R8', title: 'Rain in Tokyo — Ambient Street Sounds & Visuals', channel: 'Tokyo Narrative Lab' }
-  ];
-  libraryRows.forEach(item => {
-    const row = document.querySelector(item.selector);
-    if (row) {
-      row.addEventListener('click', (e) => {
-        if (e.target.closest('[data-action]')) return;
-        openVideoModal(item.vid, item.title, item.channel);
-      });
-    }
-  });
 
   if (modalCloseBtn) {
     modalCloseBtn.addEventListener('click', closeVideoModal);
   }
-
   if (videoPlayerModal) {
     videoPlayerModal.addEventListener('click', (e) => {
       if (e.target === videoPlayerModal) closeVideoModal();
     });
   }
-
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && videoPlayerModal && !videoPlayerModal.classList.contains('hidden')) {
-      closeVideoModal();
+    if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+      e.preventDefault();
+      if (settingsModal && !settingsModal.classList.contains('hidden')) {
+        closeSettingsModal();
+      } else {
+        openSettingsModal();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      hideFolderMenus();
+      if (typeof toggleFolderNavDropdown === 'function') toggleFolderNavDropdown(false);
+      if (folderEditModal && !folderEditModal.classList.contains('hidden')) {
+        closeFolderEditModal();
+      } else if (folderChannelPicker && !folderChannelPicker.classList.contains('hidden')) {
+        closeFolderPicker();
+      } else if (driveSyncModal && !driveSyncModal.classList.contains('hidden')) {
+        closeDriveSyncModal();
+      } else if (settingsModal && !settingsModal.classList.contains('hidden')) {
+        closeSettingsModal();
+      } else if (videoPlayerModal && !videoPlayerModal.classList.contains('hidden')) {
+        closeVideoModal();
+      }
     }
   });
 
   // =================================================================
-  // 10. 左側ナビゲーション (ホーム / 再生リスト / フォルダ / ブックマーク)
+  // 13. 左側ナビゲーション (ホーム / 再生リスト / フォルダ / ブックマーク)
   // =================================================================
   const navLinks = document.querySelectorAll('.nav-item-link');
   navLinks.forEach(link => {
@@ -761,47 +2102,52 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const navType = link.getAttribute('data-nav-type');
 
+      if (navType === 'folder') {
+        e.stopPropagation();
+        toggleFolderNavDropdown();
+        return;
+      }
+      toggleFolderNavDropdown(false);
       navLinks.forEach(l => {
         l.classList.remove('font-bold', 'text-black', 'dark:text-white');
         l.classList.add('text-lenval-dark/90', 'dark:text-stone-200');
       });
       link.classList.add('font-bold', 'text-black', 'dark:text-white');
+      if (isFolderPageActive) showFolderPage(false);
 
       if (navType === 'home') {
+        isBookmarkNavActive = false;
+        activeChipLabel = 'すべて';
+        currentChipVideos = null;
         switchHomeView('cinematic');
-        const allBtn = document.querySelector('.category-filter-btn[data-category-filter="all"]');
-        if (allBtn) filterCategory('all', allBtn);
+        renderChipBar();
+        renderAllViews();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (navType === 'playlist') {
-        switchHomeView('magazine');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (navType === 'folder') {
-        switchHomeView('library');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (navType === 'bookmark') {
+        isBookmarkNavActive = false;
         switchHomeView('cinematic');
-        const cards = document.querySelectorAll('.video-grid-card');
-        cards.forEach(card => {
-          const status = card.getAttribute('data-status');
-          if (status === 'favorite' || card.getAttribute('data-order') === '1') {
-            card.classList.remove('hidden');
-          } else {
-            card.classList.add('hidden');
-          }
-        });
+        renderAllViews();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      } else if (navType === 'bookmark') {
+        isBookmarkNavActive = true;
+        renderChipBar();
+        renderAllViews();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
   });
 
   // =================================================================
-  // 11. YouTube ログイン連携 (方法1: ブラウザセッション自動共有)
+  // 14. YouTube ログイン連携 & フィード更新
   // =================================================================
   const authLoggedOutView = document.getElementById('authLoggedOutView');
   const authLoggedInView = document.getElementById('authLoggedInView');
   const modalUserAvatar = document.getElementById('modalUserAvatar');
   const modalUserName = document.getElementById('modalUserName');
   const modalUserEmail = document.getElementById('modalUserEmail');
+  const modalChannelsCount = document.getElementById('modalChannelsCount');
+  const modalRecommendStatus = document.getElementById('modalRecommendStatus');
 
   function openAuthModal() {
     if (authModal) {
@@ -824,20 +2170,14 @@ document.addEventListener('DOMContentLoaded', () => {
       openAuthModal();
     });
   }
-
   if (authModalCloseBtn) {
     authModalCloseBtn.addEventListener('click', closeAuthModal);
   }
-
   if (authModal) {
     authModal.addEventListener('click', (e) => {
       if (e.target === authModal) closeAuthModal();
     });
   }
-
-  // アカウント連携状態のUI反映関数 (実データ完全同期版)
-  const modalChannelsCount = document.getElementById('modalChannelsCount');
-  const modalRecommendStatus = document.getElementById('modalRecommendStatus');
 
   function applyYouTubeAccountState(account) {
     if (account && account.isLoggedIn) {
@@ -864,12 +2204,6 @@ document.addEventListener('DOMContentLoaded', () => {
         menuAuthStatusBadge.className = 'text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium';
         menuAuthStatusBadge.title = `${displayName} のYouTubeデータを同期中`;
       }
-
-      // おすすめ理由テキストをパーソナライズ
-      document.querySelectorAll('.recommend-reason-text').forEach((el, idx) => {
-        if (idx === 0) el.textContent = `★ ${displayName} さんの視聴履歴からのおすすめ`;
-        if (idx === 1) el.textContent = `★ ${displayName} さんの高評価動画に基づく関連動画`;
-      });
     } else {
       if (authLoggedOutView) authLoggedOutView.classList.remove('hidden');
       if (authLoggedInView) authLoggedInView.classList.add('hidden');
@@ -883,7 +2217,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
-  // YouTube同期の実行関数 (確認ダイアログなしで即座に同期・反映)
   function triggerYouTubeSync(silent = false) {
     const refreshBtn = document.getElementById('authRefreshRecBtn');
     const originalBtnHtml = refreshBtn ? refreshBtn.innerHTML : '';
@@ -895,13 +2228,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
       chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
-        if (response && response.success && response.data) {
-          applyYouTubeAccountState(response.data);
-          if (response.videos && response.videos.length > 0) {
+        if (response && response.success) {
+          if (response.data) applyYouTubeAccountState(response.data);
+          if (Array.isArray(response.chips) && response.chips.length > 0) {
+            currentYtChips = response.chips;
+          }
+          if (Array.isArray(response.videos) && response.videos.length > 0) {
             currentRealVideos = response.videos;
-            if (currentDataMode === 'real') {
-              renderVideoList(currentRealVideos, true);
-            }
+          }
+          if (response.continuation) {
+            homeContinuationToken = response.continuation;
+          }
+          resetFeedPagination();
+          if (currentDataMode === 'real') {
+            renderChipBar();
+            renderAllViews();
           }
         }
         if (!silent && refreshBtn) {
@@ -921,7 +2262,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
     } else {
-      // ローカルプレビュー環境のフォールバック
       const dummyAccount = {
         isLoggedIn: true,
         userName: 'YouTubeユーザー (ローカル)',
@@ -937,50 +2277,77 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const authQuickLoginBtn = document.getElementById('authQuickLoginBtn');
-  if (authQuickLoginBtn) {
-    authQuickLoginBtn.addEventListener('click', () => {
-      triggerYouTubeSync(false);
-    });
-  }
+  if (authQuickLoginBtn) authQuickLoginBtn.addEventListener('click', () => triggerYouTubeSync(false));
 
   const authRefreshRecBtn = document.getElementById('authRefreshRecBtn');
-  if (authRefreshRecBtn) {
-    authRefreshRecBtn.addEventListener('click', () => {
-      triggerYouTubeSync(false);
-    });
-  }
+  if (authRefreshRecBtn) authRefreshRecBtn.addEventListener('click', () => triggerYouTubeSync(false));
 
-  // メイン画面「一覧を更新」ボタン (TubeFolio単体で最新のおすすめ一覧を再読み込み)
-  const refreshFeedBtn = document.getElementById('refreshFeedBtn');
-  if (refreshFeedBtn) {
-    refreshFeedBtn.addEventListener('click', () => {
-      const icon = refreshFeedBtn.querySelector('svg, i');
+  // 各ビューの一覧更新ボタン (.refresh-feed-trigger)
+  document.querySelectorAll('.refresh-feed-trigger').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const icon = btn.querySelector('svg, i');
       if (icon) icon.classList.add('animate-spin');
-      refreshFeedBtn.disabled = true;
+      btn.disabled = true;
+      chipFeedCache.clear();
+
       if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
-          refreshFeedBtn.disabled = false;
-          const curIcon = refreshFeedBtn.querySelector('svg, i');
-          if (curIcon) curIcon.classList.remove('animate-spin');
-          if (response && response.success) {
-            if (response.data) applyYouTubeAccountState(response.data);
-            if (response.videos && response.videos.length > 0) {
-              currentRealVideos = response.videos;
-              if (currentDataMode === 'real') {
-                renderVideoList(currentRealVideos, true);
-              }
+        const chipsList = currentYtChips.length > 0 ? currentYtChips : DEFAULT_YOUTUBE_CHIPS;
+        const activeChip = chipsList.find(c => c.label === activeChipLabel);
+        if (activeChip && !activeChip.isAll && (activeChip.token || activeChip.browseId) && currentDataMode === 'real') {
+          chrome.runtime.sendMessage({
+            action: 'FETCH_YOUTUBE_CHIP_FEED',
+            token: activeChip.token,
+            label: activeChip.label,
+            isAll: false,
+            browseId: activeChip.browseId,
+            params: activeChip.params
+          }, (response) => {
+            btn.disabled = false;
+            const curIcon = btn.querySelector('svg, i');
+            if (curIcon) curIcon.classList.remove('animate-spin');
+            if (response && response.success && Array.isArray(response.videos) && response.videos.length > 0) {
+              chipFeedCache.set(activeChip.label, response.videos);
+              chipContinuationMap.set(activeChip.label, response.continuation || null);
+              currentChipVideos = response.videos;
+              resetFeedPagination();
+              renderAllViews();
+              showToast(`「${activeChip.label}」を更新しました`);
             }
-          }
-        });
+          });
+        } else {
+          chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+            btn.disabled = false;
+            const curIcon = btn.querySelector('svg, i');
+            if (curIcon) curIcon.classList.remove('animate-spin');
+            if (response && response.success) {
+              if (response.data) applyYouTubeAccountState(response.data);
+              if (Array.isArray(response.chips) && response.chips.length > 0) {
+                currentYtChips = response.chips;
+              }
+              if (Array.isArray(response.videos) && response.videos.length > 0) {
+                currentRealVideos = response.videos;
+              }
+              homeContinuationToken = response.continuation || null;
+              resetFeedPagination();
+              if (currentDataMode === 'real') {
+                renderChipBar();
+                renderAllViews();
+              }
+              showToast('YouTubeフィードを更新しました');
+            }
+          });
+        }
       } else {
         setTimeout(() => {
-          refreshFeedBtn.disabled = false;
-          const curIcon = refreshFeedBtn.querySelector('svg, i');
+          btn.disabled = false;
+          const curIcon = btn.querySelector('svg, i');
           if (curIcon) curIcon.classList.remove('animate-spin');
+          renderAllViews();
+          showToast('一覧を更新しました');
         }, 400);
       }
     });
-  }
+  });
 
   const authLogoutBtn = document.getElementById('authLogoutBtn');
   if (authLogoutBtn) {
@@ -988,148 +2355,151 @@ document.addEventListener('DOMContentLoaded', () => {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.remove(['tubeFolio_youtube_account'], () => {
           applyYouTubeAccountState(null);
-          alert('YouTubeの同期連携を解除しました。');
+          showToast('YouTubeの同期連携を解除しました');
         });
       } else {
         applyYouTubeAccountState(null);
-        alert('YouTubeの同期連携を解除しました。');
+        showToast('YouTubeの同期連携を解除しました');
       }
     });
   }
 
-  // 初期ロード時に本物動画データ ＆ YouTubeアカウント状態を復元 & バックグラウンド自動同期
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['tubeFolio_youtube_account', 'tubeFolio_real_videos'], (result) => {
-      if (result && result.tubeFolio_youtube_account) {
-        applyYouTubeAccountState(result.tubeFolio_youtube_account);
-      }
-      // 旧検索キャッシュ (category: 'architecture' のみ) は無視し、本物のおすすめフィードのみ復元
-      if (result && Array.isArray(result.tubeFolio_real_videos) && result.tubeFolio_real_videos.length > 0) {
-        const isLegacySearchCache = result.tubeFolio_real_videos.every(v => v.category === 'architecture');
-        if (!isLegacySearchCache) {
-          currentRealVideos = result.tubeFolio_real_videos;
+  // 初期ロード時にストレージからアカウント・動画・チップ・再生設定を復元
+  // キャッシュが既にある場合は即1回描画で完了し、リロード後に勝手に一覧を再リロードしない
+  if (isExtensionEnv) {
+    chrome.storage.local.get(
+      ['tubeFolio_youtube_account', 'tubeFolio_real_videos', 'tubeFolio_yt_chips', 'tubeFolio_custom_videos', 'tubeFolio_playback_mode', 'tubeFolio_cache_version', 'tubeFolio_home_continuation', 'tubeFolio_video_cols', 'tubeFolio_shorts_cols'],
+      (result) => {
+        if (result && result.tubeFolio_playback_mode) {
+          applyPlaybackMode(result.tubeFolio_playback_mode, false);
+        }
+        if (result && (result.tubeFolio_video_cols || result.tubeFolio_shorts_cols)) {
+          applyGridColumns(
+            result.tubeFolio_video_cols || currentVideoCols,
+            result.tubeFolio_shorts_cols || currentShortsCols,
+            false
+          );
+        }
+        if (result && result.tubeFolio_youtube_account) {
+          applyYouTubeAccountState(result.tubeFolio_youtube_account);
+        }
+        if (result && Array.isArray(result.tubeFolio_yt_chips) && result.tubeFolio_yt_chips.length > 0) {
+          currentYtChips = result.tubeFolio_yt_chips;
+        }
+        if (result && Array.isArray(result.tubeFolio_real_videos) && result.tubeFolio_real_videos.length > 0) {
+          const isLegacySearchCache = result.tubeFolio_real_videos.every(v => v.category === 'architecture');
+          if (!isLegacySearchCache) {
+            currentRealVideos = result.tubeFolio_real_videos;
+          }
+        }
+        if (result && result.tubeFolio_home_continuation) {
+          homeContinuationToken = result.tubeFolio_home_continuation;
+        }
+        if (result && Array.isArray(result.tubeFolio_custom_videos)) {
+          customVideos = result.tubeFolio_custom_videos;
+        }
+        if (typeof initDriveSync === 'function') initDriveSync();
+
+        const hasCachedVideos = currentRealVideos.length > 0;
+        const hasTokenizedChips = currentYtChips.some(c => !!c.token);
+        const isCacheCurrent = result && result.tubeFolio_cache_version === 3;
+
+        if ((hasCachedVideos && isCacheCurrent) || currentDataMode === 'dummy') {
+          isInitialSyncing = false;
+          applyDataMode(currentDataMode);
+
+          // 動画キャッシュはあるがトークン付きチップだけ未取得の場合、チップとアカウントのみ裏で補完（一覧は再描画しない）
+          if (!hasTokenizedChips && chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+              if (response && response.success) {
+                if (response.data) applyYouTubeAccountState(response.data);
+                if (response.continuation && !homeContinuationToken) {
+                  homeContinuationToken = response.continuation;
+                }
+                if (Array.isArray(response.chips) && response.chips.length > 0) {
+                  currentYtChips = response.chips;
+                  if (currentDataMode === 'real') renderChipBar();
+                }
+              }
+            });
+          }
+        } else {
+          // キャッシュが空、またはv3未満の旧キャッシュのときのみ1回取得して描画
+          isInitialSyncing = !hasCachedVideos;
+          if (hasCachedVideos && !isCacheCurrent) {
+            currentRealVideos = [];
+            isInitialSyncing = true;
+          }
+          applyDataMode(currentDataMode);
+
+          if (chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
+              isInitialSyncing = false;
+              if (response && response.success) {
+                if (response.data) applyYouTubeAccountState(response.data);
+                if (Array.isArray(response.chips) && response.chips.length > 0) {
+                  currentYtChips = response.chips;
+                }
+                if (Array.isArray(response.videos) && response.videos.length > 0) {
+                  currentRealVideos = response.videos;
+                }
+                if (response.continuation) {
+                  homeContinuationToken = response.continuation;
+                }
+              }
+              if (currentDataMode === 'real') {
+                renderChipBar();
+                renderAllViews();
+              }
+            });
+          } else {
+            isInitialSyncing = false;
+            renderAllViews();
+          }
         }
       }
-      // モードに応じた一覧描画 (デフォルト: 本物データ)
-      applyDataMode(currentDataMode, false);
+    );
 
-      // バックグラウンドで最新のYouTubeホームおすすめ動画＆アカウントを同期
-      if (chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({ action: 'SYNC_YOUTUBE_SESSION' }, (response) => {
-          if (response && response.success) {
-            if (response.data) applyYouTubeAccountState(response.data);
-            if (response.videos && response.videos.length > 0) {
-              currentRealVideos = response.videos;
-              if (currentDataMode === 'real') {
-                renderVideoList(currentRealVideos, true);
-              }
-            }
-          }
-        });
-      }
-    });
-
-    // YouTubeタブ側 (content_yt.js) 等で最新おすすめ動画が更新されたら即座に画面へ反映
     if (chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && changes.tubeFolio_real_videos && Array.isArray(changes.tubeFolio_real_videos.newValue) && changes.tubeFolio_real_videos.newValue.length > 0) {
-          currentRealVideos = changes.tubeFolio_real_videos.newValue;
-          if (currentDataMode === 'real') {
-            renderVideoList(currentRealVideos, true);
+        if (areaName !== 'local') return;
+        if (changes.tubeFolio_yt_chips && Array.isArray(changes.tubeFolio_yt_chips.newValue) && changes.tubeFolio_yt_chips.newValue.length > 0) {
+          const hadTokens = currentYtChips.some(c => !!c.token);
+          if (!hadTokens) {
+            currentYtChips = changes.tubeFolio_yt_chips.newValue;
+            if (currentDataMode === 'real') renderChipBar();
           }
         }
       });
     }
   } else {
-    applyDataMode(currentDataMode, false);
+    applyDataMode(currentDataMode);
   }
 
   // =================================================================
-  // 12. 動画追加 (クイック追加 / Vivaldiアクティブタブ連動)
+  // 15. 動画追加 (クイック追加 / Vivaldiアクティブタブ連動)
   // =================================================================
-  function addVideoToUi(videoId, title, channel) {
-    const tbody = document.getElementById('libraryTableBody');
-    if (tbody) {
-      const tr = document.createElement('tr');
-      tr.className = 'hover:bg-lenval-surface/40 dark:hover:bg-stone-900/30 transition-colors group cursor-pointer animate-fadeIn';
-      tr.addEventListener('click', () => openVideoModal(videoId, title, channel));
-      tr.innerHTML = `
-        <td class="py-3 px-4 text-center">
-          <div class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 flex items-center justify-center group-hover:bg-black group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-black transition-colors mx-auto">
-            <i data-lucide="play" class="w-3 h-3 fill-current ml-0.5"></i>
-          </div>
-        </td>
-        <td class="py-3 px-4">
-          <div class="flex items-center gap-3">
-            <div class="w-16 h-10 bg-stone-800 rounded flex items-center justify-center text-[10px] text-stone-400 font-mono">NEW</div>
-            <div>
-              <p class="font-medium text-lenval-dark dark:text-stone-100 group-hover:underline">${title}</p>
-              <span class="text-[10px] text-amber-600 dark:text-amber-400">未視聴</span>
-            </div>
-          </div>
-        </td>
-        <td class="py-3 px-4 text-lenval-muted dark:text-stone-400">${channel}</td>
-        <td class="py-3 px-4">
-          <span class="px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-[10px]">インポート</span>
-        </td>
-        <td class="py-3 px-4 text-center font-mono text-lenval-muted dark:text-stone-400">--:--</td>
-        <td class="py-3 px-4 text-right">
-          <button data-action="more-menu" class="p-1 hover:text-black dark:hover:text-white">
-            <i data-lucide="more-horizontal" class="w-4 h-4"></i>
-          </button>
-        </td>
-      `;
-      tbody.prepend(tr);
-    }
+  function addVideoItem(videoId, title, channel) {
+    const newItem = {
+      id: videoId,
+      title: title || `追加された動画 (${videoId})`,
+      channel: channel || 'User Import',
+      category: 'architecture',
+      categoryLabel: '新着インポート',
+      duration: '',
+      publishedText: '1秒前',
+      addedAt: new Date().toISOString(),
+      status: 'unwatched',
+      isRecommended: false,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+    };
+    customVideos = [newItem, ...customVideos.filter(v => v.id !== videoId)];
 
-    const gridContainer = document.querySelector('#viewCinematic .grid');
-    if (gridContainer) {
-      const card = document.createElement('div');
-      card.className = 'video-grid-card group rounded-xl overflow-hidden border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] hover:shadow-xl transition-all duration-300 cursor-pointer flex flex-col animate-fadeIn';
-      card.setAttribute('data-category', 'architecture');
-      card.setAttribute('data-recommended', 'false');
-      card.setAttribute('data-status', 'unwatched');
-      card.setAttribute('data-video-id', videoId);
-      card.setAttribute('data-title', title);
-      card.setAttribute('data-channel', channel);
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('[data-action]')) return;
-        openVideoModal(videoId, title, channel);
-      });
-      card.innerHTML = `
-        <div class="relative aspect-video overflow-hidden bg-stone-900">
-          <img src="https://img.youtube.com/vi/${videoId}/hqdefault.jpg" onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'" alt="Thumb" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-          <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur text-[10px] font-mono text-white">NEW</span>
-          <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-            <div class="w-10 h-10 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
-              <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
-            </div>
-          </div>
-        </div>
-        <div class="p-4 flex-1 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-[10px] uppercase tracking-wider text-lenval-muted dark:text-stone-400 font-medium">新着インポート</span>
-              <span class="text-[9px] px-1.5 py-0.5 rounded font-mono bg-lenval-surface dark:bg-stone-800 text-stone-500">未視聴</span>
-            </div>
-            <h3 class="font-serif text-base font-semibold leading-snug line-clamp-2 text-lenval-dark dark:text-stone-100 group-hover:underline">
-              ${title}
-            </h3>
-          </div>
-          <div class="mt-4 pt-3 border-t border-lenval-border/60 dark:border-stone-800/80 flex items-center justify-between text-xs text-lenval-muted dark:text-stone-400">
-            <span>${channel}</span>
-            <button data-action="bookmark" class="hover:text-black dark:hover:text-white transition-colors" title="ブックマーク">
-              <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
-        </div>
-      `;
-      gridContainer.prepend(card);
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_custom_videos: customVideos }).catch(() => {});
     }
-
-    if (typeof lucide !== 'undefined' && lucide.createIcons) {
-      lucide.createIcons();
-    }
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('customVideos');
+    renderAllViews();
   }
 
   const quickAddVideoBtn = document.getElementById('quickAddVideoBtn');
@@ -1138,14 +2508,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const input = document.getElementById('quickAddUrlInput');
       const val = input ? input.value.trim() : '';
       if (!val) {
-        alert('YouTubeの動画URLまたはIDを入力してください。');
+        showToast('YouTubeの動画URLまたはIDを入力してください');
         return;
       }
       const match = val.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
       const videoId = match ? match[1] : (val.length === 11 ? val : 'L_LUpnjgPso');
-      addVideoToUi(videoId, `追加された動画 (${videoId})`, 'User Import');
+      addVideoItem(videoId, `追加された動画 (${videoId})`, 'User Import');
       if (input) input.value = '';
-      alert(`動画 ID: ${videoId} を追加しました！`);
+      showToast(`動画 ID: ${videoId} を追加しました`);
     });
   }
 
@@ -1160,48 +2530,1549 @@ document.addEventListener('DOMContentLoaded', () => {
             if (idMatch) {
               const videoId = idMatch[1];
               const title = (tabs[0].title || 'YouTube Video').replace(' - YouTube', '');
-              addVideoToUi(videoId, title, 'Vivaldi Active Tab');
-              alert(`現在開いているYouTube動画\n「${title}」\nをTubeFolioに保存しました！`);
+              addVideoItem(videoId, title, 'Vivaldi Active Tab');
+              showToast(`「${title}」を保存しました`);
             } else {
-              alert('現在開いているタブはYouTubeの動画ページ（watch?v=...）ではありません。\nYouTubeの動画を開いた状態で再度お試しください。');
+              showToast('YouTube動画ページを開いた状態で再度お試しください');
             }
           }
         });
       } else {
-        addVideoToUi('L_LUpnjgPso', 'Vivaldiアクティブタブの動画（テスト）', 'Vivaldi Tab');
-        alert('現在開いているタブから動画を取り込みました！\n（Vivaldi拡張機能として読み込むと、実際のYouTubeタブと直接連動します）');
+        addVideoItem('L_LUpnjgPso', 'Vivaldiアクティブタブの動画（テスト）', 'Vivaldi Tab');
+        showToast('現在開いているタブから動画を取り込みました');
       }
     });
   }
 
+
   // =================================================================
-  // 13. グローバルイベント委譲 (ブックマーク・詳細メニューなど)
+  // 15b. フォルダ機能 (登録チャンネルをフォルダ分けして管理 / PocketTube参考)
+  // =================================================================
+  const FOLDER_COLORS = ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#78716C'];
+  const FOLDER_ICONS = ['folder', 'star', 'heart', 'flame', 'music', 'gamepad-2', 'graduation-cap', 'briefcase'];
+
+  const viewFolder = document.getElementById('viewFolder');
+  const folderSidebar = document.getElementById('folderSidebar');
+  const folderVideosPane = document.getElementById('folderVideosPane');
+  const folderManageView = document.getElementById('folderManageView');
+  const folderNavDropdown = document.getElementById('folderNavDropdown');
+  const folderNavList = document.getElementById('folderNavList');
+  const homeFilterBar = document.getElementById('homeFilterBar');
+  const folderListContainer = document.getElementById('folderListContainer');
+  const folderEmptyState = document.getElementById('folderEmptyState');
+  const folderDetail = document.getElementById('folderDetail');
+  const folderStatus = document.getElementById('folderStatus');
+  const folderVideoGrid = document.getElementById('folderVideoGrid');
+  const folderEditModal = document.getElementById('folderEditModal');
+  const folderChannelPicker = document.getElementById('folderChannelPicker');
+  const folderQuickAddMenu = document.getElementById('folderQuickAddMenu');
+  const folderRowMenu = document.getElementById('folderRowMenu');
+
+  let folders = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem('tubeFolio_folders') || '[]');
+    if (Array.isArray(raw)) folders = raw.filter(f => f && f.id && f.name);
+    folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
+  } catch (e) {}
+
+  function saveFolders() {
+    try { localStorage.setItem('tubeFolio_folders', JSON.stringify(folders)); } catch (e) {}
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('folders');
+  }
+
+  let selectedFolderId = null;
+  try { selectedFolderId = localStorage.getItem('tubeFolio_selected_folder') || null; } catch (e) {}
+  let folderPageMode = 'videos';
+  let folderTypeFilter = 'all';
+  let folderLayout = 'grid';
+  let folderChannelFilter = null;
+  let folderSort = 'newest';
+  let folderVideos = [];
+  let folderLoading = false;
+  let folderLoadGen = 0;
+  let subscribedChannels = [];
+  let manageFolderFilter = 'all';
+  let manageSearchQuery = '';
+  let manageSortAsc = true;
+  let managePage = 1;
+  let managePageSize = 50;
+  let manageSelectedIds = new Set();
+  let draggingChannelIds = [];
+  const folderVideoCache = new Map();
+  const FOLDER_CACHE_TTL = 10 * 60 * 1000;
+
+  function genFolderId() { return 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+  function getFolder(id) { return folders.find(f => f.id === id) || null; }
+
+  function getFolderDescendantIds(id) {
+    const out = [];
+    (function walk(pid) {
+      folders.filter(f => f.parentId === pid).forEach(c => { out.push(c.id); walk(c.id); });
+    })(id);
+    return out;
+  }
+
+  function getFolderChannelIds(folder) {
+    const ids = new Set(folder.channelIds);
+    getFolderDescendantIds(folder.id).forEach(did => {
+      const d = getFolder(did);
+      if (d) d.channelIds.forEach(c => ids.add(c));
+    });
+    return Array.from(ids);
+  }
+
+  function showFolderPage(on, mode) {
+    isFolderPageActive = !!on;
+    if (mode) folderPageMode = mode;
+    if (viewFolder) {
+      viewFolder.classList.toggle('hidden', !on);
+      const isManage = on && folderPageMode === 'manage';
+      viewFolder.classList.toggle('grid', isManage);
+      viewFolder.classList.toggle('grid-cols-1', isManage);
+      viewFolder.classList.toggle('lg:grid-cols-[260px_1fr]', isManage);
+      viewFolder.classList.toggle('gap-6', isManage);
+      viewFolder.classList.toggle('items-start', isManage);
+    }
+    if (folderSidebar) folderSidebar.classList.toggle('hidden', !(on && folderPageMode === 'manage'));
+    if (folderVideosPane) folderVideosPane.classList.toggle('hidden', !(on && folderPageMode === 'videos'));
+    if (folderManageView) folderManageView.classList.toggle('hidden', !(on && folderPageMode === 'manage'));
+    if (homeFilterBar) homeFilterBar.classList.toggle('hidden', !!on);
+    if (on) {
+      if (viewCinematic) viewCinematic.classList.add('hidden');
+      if (viewLibrary) viewLibrary.classList.add('hidden');
+      if (feedLoadMoreSentinel) feedLoadMoreSentinel.classList.add('hidden');
+    } else {
+      switchHomeView(currentViewMode);
+    }
+  }
+
+  function renderFolderNavTree(parentId, depth) {
+    return folders.filter(f => (f.parentId || null) === parentId).map(f => {
+      const cnt = getFolderChannelIds(f).length;
+      const sel = isFolderPageActive && folderPageMode === 'videos' && f.id === selectedFolderId;
+      return `<button type="button" data-nav-folder-id="${escapeHtml(f.id)}" class="w-full flex items-center gap-2 pr-2.5 py-1.5 rounded-xl text-xs text-left transition-colors cursor-pointer ${sel ? 'bg-stone-100 dark:bg-stone-800 font-semibold' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}" style="padding-left:${10 + depth * 14}px">
+        <span class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-3 h-3"></i></span>
+        <span class="flex-1 min-w-0 truncate">${escapeHtml(f.name)}</span>
+        <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${cnt}</span>
+      </button>${renderFolderNavTree(f.id, depth + 1)}`;
+    }).join('');
+  }
+
+  function renderFolderNavDropdown() {
+    if (!folderNavList) return;
+    folderNavList.innerHTML = renderFolderNavTree(null, 0) || '<p class="px-3 py-3 text-[11px] text-lenval-muted dark:text-stone-400">フォルダがありません</p>';
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function toggleFolderNavDropdown(forceState) {
+    if (!folderNavDropdown) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : folderNavDropdown.classList.contains('hidden');
+    folderNavDropdown.classList.toggle('hidden', !willOpen);
+    if (willOpen) renderFolderNavDropdown();
+  }
+
+  function setFolderNavActive() {
+    navLinks.forEach(l => {
+      const isF = l.getAttribute('data-nav-type') === 'folder';
+      l.classList.toggle('font-bold', isF);
+      l.classList.toggle('text-black', isF);
+      l.classList.toggle('dark:text-white', isF);
+      l.classList.toggle('text-lenval-dark/90', !isF);
+      l.classList.toggle('dark:text-stone-200', !isF);
+    });
+  }
+
+  function openFolderVideosMode(folderId) {
+    isBookmarkNavActive = false;
+    setFolderNavActive();
+    showFolderPage(true, 'videos');
+    openFolder(folderId || selectedFolderId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function openFolderManageMode() {
+    isBookmarkNavActive = false;
+    setFolderNavActive();
+    showFolderPage(true, 'manage');
+    renderFolderPage();
+    await getSubscribedChannels(false);
+    renderFolderManagePage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ---- 登録チャンネル一覧 ----
+  function buildFallbackChannels() {
+    const names = new Map();
+    [...customVideos, ...currentRealVideos, ...DUMMY_VIDEOS].forEach(v => {
+      if (v && v.channel && !/^YouTube( Shorts)?$/.test(v.channel) && !names.has(v.channel)) {
+        names.set(v.channel, { id: 'name:' + v.channel, title: v.channel, avatar: v.channelAvatar || '' });
+      }
+    });
+    return Array.from(names.values());
+  }
+
+  function getSubscribedChannels(force) {
+    const useExt = isExtensionEnv && currentDataMode === 'real' && chrome.runtime && chrome.runtime.sendMessage;
+    if (!useExt) return Promise.resolve(buildFallbackChannels());
+    return new Promise((resolve) => {
+      const done = (list) => {
+        subscribedChannels = list && list.length ? list : buildFallbackChannels();
+        resolve(subscribedChannels);
+      };
+      const fetchRemote = () => {
+        chrome.runtime.sendMessage({ action: 'FETCH_SUBSCRIBED_CHANNELS' }, (res) => {
+          if (chrome.runtime.lastError || !res || !res.success) { done([]); return; }
+          done(res.channels);
+        });
+      };
+      if (force) { fetchRemote(); return; }
+      chrome.storage.local.get(['tubeFolio_subscribed_channels'], (r) => {
+        const cached = r && r.tubeFolio_subscribed_channels;
+        if (Array.isArray(cached) && cached.length) done(cached); else fetchRemote();
+      });
+    });
+  }
+
+  function findChannelInfo(channelId) {
+    return subscribedChannels.find(c => c.id === channelId) || null;
+  }
+
+  function folderChannelAvatarHtml(ch, size) {
+    const sz = size || 'w-7 h-7';
+    const title = (ch && ch.title) || '?';
+    if (ch && ch.avatar) {
+      return `<img src="${escapeHtml(ch.avatar)}" alt="" class="${sz} rounded-full object-cover flex-shrink-0 bg-stone-800">`;
+    }
+    return `<span class="${sz} rounded-full flex-shrink-0 flex items-center justify-center text-white text-[10px] font-semibold" style="background-color:${getChannelAvatarBg(title)}">${escapeHtml(title.trim().charAt(0).toUpperCase() || '?')}</span>`;
+  }
+
+  // ---- フォルダ動画の取得 ----
+  function localVideosForChannelName(name) {
+    const seen = new Set();
+    return [...customVideos, ...currentRealVideos, ...DUMMY_VIDEOS].filter(v => {
+      if (!v || v.channel !== name || seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    });
+  }
+
+  function fetchVideosForChannel(chId, force) {
+    const cached = folderVideoCache.get(chId);
+    if (!force && cached && Date.now() - cached.fetchedAt < FOLDER_CACHE_TTL) return Promise.resolve(cached.videos);
+    if (chId.startsWith('name:')) {
+      return Promise.resolve(localVideosForChannelName(chId.slice(5)));
+    }
+    const useExt = isExtensionEnv && currentDataMode === 'real' && chrome.runtime && chrome.runtime.sendMessage;
+    if (!useExt) return Promise.resolve([]);
+    const info = findChannelInfo(chId);
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_VIDEOS', channelId: chId, channelTitle: info ? info.title : '' }, (res) => {
+        if (chrome.runtime.lastError || !res || !res.success) { resolve([]); return; }
+        folderVideoCache.set(chId, { videos: res.videos || [], fetchedAt: Date.now() });
+        resolve(res.videos || []);
+      });
+    });
+  }
+
+  async function loadFolderVideos(folder, force) {
+    const gen = ++folderLoadGen;
+    const chIds = getFolderChannelIds(folder);
+    folderVideos = [];
+    if (chIds.length === 0) { folderLoading = false; renderFolderVideos(); return; }
+    folderLoading = true;
+    renderFolderVideos();
+    const results = [];
+    let idx = 0;
+    async function worker() {
+      while (idx < chIds.length) {
+        const my = chIds[idx++];
+        const info = findChannelInfo(my);
+        const vids = await fetchVideosForChannel(my, force);
+        results.push(vids.map(v => Object.assign({}, v, {
+          channelId: v.channelId || my,
+          channelAvatar: v.channelAvatar || (info && info.avatar) || ''
+        })));
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, chIds.length) }, worker));
+    if (gen !== folderLoadGen) return;
+    const seen = new Set();
+    const merged = [];
+    results.flat().forEach(v => { if (v && v.id && !seen.has(v.id)) { seen.add(v.id); merged.push(v); } });
+    folderVideos = merged;
+    folderLoading = false;
+    renderFolderVideos();
+  }
+
+  // ---- フォルダ順序の並び替え ----
+  function moveFolder(folderId, direction) {
+    const f = getFolder(folderId);
+    if (!f) return false;
+    const pid = f.parentId || null;
+    const siblings = folders.filter(x => (x.parentId || null) === pid);
+    const idx = siblings.findIndex(x => x.id === folderId);
+    if (idx < 0) return false;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= siblings.length) return false;
+
+    const targetFolder = siblings[targetIdx];
+    const fromIndex = folders.indexOf(f);
+    const toIndex = folders.indexOf(targetFolder);
+    if (fromIndex !== -1 && toIndex !== -1) {
+      folders.splice(fromIndex, 1);
+      folders.splice(toIndex, 0, f);
+      saveFolders();
+      renderFolderPage();
+      renderFolderNavDropdown();
+      showToast('フォルダの順番を変更しました');
+      return true;
+    }
+    return false;
+  }
+
+  function reorderFolder(draggedId, targetId, position) {
+    if (!draggedId || !targetId || draggedId === targetId) return;
+    const dragged = getFolder(draggedId);
+    const target = getFolder(targetId);
+    if (!dragged || !target) return;
+
+    const descendants = getFolderDescendantIds(draggedId);
+    if (descendants.includes(targetId)) return;
+
+    dragged.parentId = target.parentId || null;
+
+    const fromIdx = folders.indexOf(dragged);
+    if (fromIdx !== -1) {
+      folders.splice(fromIdx, 1);
+    }
+
+    const targetIdx = folders.indexOf(target);
+    if (targetIdx !== -1) {
+      const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+      folders.splice(insertIdx, 0, dragged);
+    } else {
+      folders.push(dragged);
+    }
+
+    saveFolders();
+    renderFolderPage();
+    renderFolderNavDropdown();
+    showToast('フォルダの順番を変更しました');
+  }
+
+  // ---- 描画 ----
+  function renderFolderTree(parentId, depth) {
+    const list = folders.filter(f => (f.parentId || null) === parentId);
+    return list.map((f, idx) => {
+      const cnt = getFolderChannelIds(f).length;
+      const sel = (folderPageMode === 'manage' ? manageFolderFilter === f.id : f.id === selectedFolderId) ? ' is-selected' : '';
+      return `
+        <div class="folder-row group flex items-center gap-1.5 pr-1.5 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer select-none transition-colors${sel}" style="padding-left:${6 + depth * 14}px" draggable="true" data-folder-id="${escapeHtml(f.id)}" data-folder-select="${escapeHtml(f.id)}" data-folder-drop="${escapeHtml(f.id)}">
+          <i data-lucide="grip-vertical" class="folder-drag-handle w-3.5 h-3.5 text-stone-400 dark:text-stone-500 opacity-30 group-hover:opacity-100 hover:text-black dark:hover:text-white cursor-grab flex-shrink-0 transition-opacity" title="ドラッグして並び替え"></i>
+          <span class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-3 h-3"></i></span>
+          <span class="flex-1 min-w-0 truncate text-xs">${escapeHtml(f.name)}</span>
+          <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${cnt}</span>
+          <button type="button" data-folder-open-videos="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="このフォルダの動画を見る"><i data-lucide="play" class="w-2.5 h-2.5 fill-current"></i></button>
+          <button type="button" data-folder-menu="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="メニュー"><i data-lucide="more-vertical" class="w-3 h-3"></i></button>
+        </div>${renderFolderTree(f.id, depth + 1)}`;
+    }).join('');
+  }
+
+  function renderFolderPage() {
+    if (!viewFolder) return;
+    if (selectedFolderId && !getFolder(selectedFolderId)) selectedFolderId = null;
+    if (!selectedFolderId && folders.length) selectedFolderId = folders[0].id;
+    try { localStorage.setItem('tubeFolio_selected_folder', selectedFolderId || ''); } catch (e) {}
+
+    if (folderListContainer) folderListContainer.innerHTML = renderFolderTree(null, 0) || '<p class="px-2 py-3 text-[11px] text-lenval-muted dark:text-stone-400">フォルダはまだありません</p>';
+
+    const folder = selectedFolderId ? getFolder(selectedFolderId) : null;
+    if (folderEmptyState) folderEmptyState.classList.toggle('hidden', !!folder);
+    if (folderDetail) folderDetail.classList.toggle('hidden', !folder);
+    if (folder) {
+      const nameEl = document.getElementById('folderDetailName');
+      const iconEl = document.getElementById('folderDetailIcon');
+      const chBtnLabel = document.getElementById('folderChannelsBtnLabel');
+      if (nameEl) nameEl.textContent = folder.name;
+      if (iconEl) {
+        iconEl.style.backgroundColor = folder.color || '#78716C';
+        iconEl.innerHTML = `<i data-lucide="${escapeHtml(folder.icon || 'folder')}" class="w-5 h-5"></i>`;
+      }
+      if (chBtnLabel) chBtnLabel.textContent = `${getFolderChannelIds(folder).length} チャンネル`;
+      renderFolderChips(folder);
+      renderFolderControls();
+    }
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function renderFolderControls() {
+    document.querySelectorAll('[data-folder-type]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-folder-type') === folderTypeFilter));
+    document.querySelectorAll('[data-folder-layout]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-folder-layout') === folderLayout));
+    const sortEl = document.getElementById('folderSortSelect');
+    if (sortEl) sortEl.value = folderSort;
+  }
+
+  function renderFolderChips(folder) {
+    const box = document.getElementById('folderChannelChips');
+    if (!box) return;
+    const ids = getFolderChannelIds(folder);
+    box.innerHTML = ids.map(id => {
+      const ch = findChannelInfo(id) || { id, title: id.startsWith('name:') ? id.slice(5) : id, avatar: '' };
+      const active = folderChannelFilter === id;
+      return `<button type="button" data-folder-chip="${escapeHtml(id)}" class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full border text-[11px] cursor-pointer ${active ? 'border-blue-500 bg-blue-500/10' : 'border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800'}">${folderChannelAvatarHtml(ch, 'w-5 h-5')}<span class="max-w-[140px] truncate">${escapeHtml(ch.title)}</span></button>`;
+    }).join('');
+  }
+
+  function getVisibleFolderVideos() {
+    let list = folderVideos.slice();
+    if (folderChannelFilter) list = list.filter(v => v.channelId === folderChannelFilter);
+    if (folderTypeFilter === 'video') list = list.filter(v => !isShortVideo(v));
+    if (folderTypeFilter === 'short') list = list.filter(v => isShortVideo(v));
+    const age = (v, i) => parsePublishedAgeSec(v.publishedText, v.addedAt, i);
+    const decorated = list.map((v, i) => ({ v, a: age(v, i) }));
+    if (folderSort === 'oldest') decorated.sort((x, y) => y.a - x.a);
+    else if (folderSort === 'channel') decorated.sort((x, y) => String(x.v.channel || '').localeCompare(String(y.v.channel || ''), 'ja') || x.a - y.a);
+    else decorated.sort((x, y) => x.a - y.a);
+    return decorated.map(d => d.v);
+  }
+
+  function renderFolderVideos() {
+    if (!folderVideoGrid || !isFolderPageActive) return;
+    const folder = selectedFolderId ? getFolder(selectedFolderId) : null;
+    if (!folder) return;
+    const countEl = document.getElementById('folderVideoCount');
+    const list = getVisibleFolderVideos();
+    if (countEl) countEl.textContent = `${list.length} 動画`;
+    folderVideoGrid.innerHTML = '';
+    if (folderStatus) {
+      if (folderLoading) {
+        folderStatus.classList.remove('hidden');
+        folderStatus.innerHTML = '<span class="inline-flex items-center gap-2"><span class="w-4 h-4 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></span>動画を読み込み中...</span>';
+      } else if (getFolderChannelIds(folder).length === 0) {
+        folderStatus.classList.remove('hidden');
+        folderStatus.innerHTML = '<p>このフォルダにはチャンネルがありません。</p><button type="button" data-folder-open-picker class="mt-3 px-4 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">チャンネルを追加</button>';
+      } else if (list.length === 0) {
+        folderStatus.classList.remove('hidden');
+        folderStatus.textContent = '表示できる動画がありません。';
+      } else {
+        folderStatus.classList.add('hidden');
+      }
+    }
+    if (folderLoading && list.length === 0) return;
+
+    const normal = list.filter(v => !isShortVideo(v));
+    const shorts = list.filter(v => isShortVideo(v));
+    if (folderLayout === 'list') {
+      if (list.length === 0) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'border border-lenval-border dark:border-stone-800 rounded-xl overflow-hidden bg-white dark:bg-[#161618]';
+      wrap.innerHTML = '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><tbody class="divide-y divide-lenval-border/60 dark:divide-stone-800/80"></tbody></table></div>';
+      const tb = wrap.querySelector('tbody');
+      list.forEach(v => tb.appendChild(buildLibraryRow(v, isShortVideo(v))));
+      folderVideoGrid.appendChild(wrap);
+    } else {
+      if (normal.length) {
+        const g = document.createElement('div');
+        g.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-8';
+        normal.forEach((v, i) => g.appendChild(createYouTubeVideoCard(v, i)));
+        folderVideoGrid.appendChild(g);
+      }
+      if (shorts.length) {
+        const sec = document.createElement('div');
+        sec.className = 'space-y-3';
+        sec.innerHTML = '<h3 class="text-sm font-bold">Shorts</h3>';
+        const g = document.createElement('div');
+        g.className = 'grid grid-cols-3 md:grid-cols-5 xl:grid-cols-6 gap-4';
+        shorts.forEach(v => g.appendChild(createShortVerticalCard(v)));
+        sec.appendChild(g);
+        folderVideoGrid.appendChild(sec);
+      }
+    }
+    attachImgFallback(folderVideoGrid);
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  async function openFolder(id) {
+    selectedFolderId = id;
+    folderChannelFilter = null;
+    await getSubscribedChannels(false);
+    renderFolderPage();
+    const f = getFolder(id);
+    if (f) loadFolderVideos(f, false);
+  }
+
+  // ---- 作成・編集モーダル ----
+  let editingFolderId = null;
+  let editDraft = { color: FOLDER_COLORS[0], icon: 'folder', parentId: null };
+
+  function renderFolderEditPalettes() {
+    const cp = document.getElementById('folderColorPalette');
+    const ip = document.getElementById('folderIconPalette');
+    if (cp) cp.innerHTML = FOLDER_COLORS.map(c => `<button type="button" data-folder-color="${c}" class="w-6 h-6 rounded-full cursor-pointer ring-offset-2 ring-offset-white dark:ring-offset-[#161618] ${editDraft.color === c ? 'ring-2 ring-blue-500' : ''}" style="background-color:${c}"></button>`).join('');
+    if (ip) ip.innerHTML = FOLDER_ICONS.map(i => `<button type="button" data-folder-icon="${i}" class="w-8 h-8 rounded-lg flex items-center justify-center text-white cursor-pointer ${editDraft.icon === i ? 'ring-2 ring-blue-500' : 'opacity-60 hover:opacity-100'}" style="background-color:${editDraft.color}"><i data-lucide="${i}" class="w-4 h-4"></i></button>`).join('');
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function openFolderEditModal(folderId, presetParentId) {
+    if (!folderEditModal) return;
+    editingFolderId = folderId || null;
+    const f = folderId ? getFolder(folderId) : null;
+    editDraft = {
+      color: (f && f.color) || FOLDER_COLORS[0],
+      icon: (f && f.icon) || 'folder',
+      parentId: f ? (f.parentId || null) : (presetParentId || null)
+    };
+    const titleEl = document.getElementById('folderEditTitle');
+    if (titleEl) titleEl.textContent = f ? 'フォルダを編集' : '新しいフォルダ';
+    const input = document.getElementById('folderNameInput');
+    if (input) input.value = f ? f.name : '';
+    const excluded = new Set(f ? [f.id, ...getFolderDescendantIds(f.id)] : []);
+    const sel = document.getElementById('folderParentSelect');
+    if (sel) {
+      sel.innerHTML = '<option value="">フォルダなし</option>' + folders.filter(x => !excluded.has(x.id)).map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');
+      sel.value = editDraft.parentId || '';
+    }
+    const delBtn = document.getElementById('folderDeleteBtn');
+    if (delBtn) delBtn.classList.toggle('hidden', !f);
+    renderFolderEditPalettes();
+    folderEditModal.classList.remove('hidden');
+    if (input) setTimeout(() => input.focus(), 30);
+  }
+
+  function closeFolderEditModal() {
+    if (folderEditModal) folderEditModal.classList.add('hidden');
+    editingFolderId = null;
+  }
+
+  function saveFolderFromModal() {
+    const inputEl = document.getElementById('folderNameInput');
+    const name = inputEl ? inputEl.value.trim() : '';
+    if (!name) { showToast('フォルダ名を入力してください'); return; }
+    const parentSel = document.getElementById('folderParentSelect');
+    const parentId = parentSel ? (parentSel.value || null) : null;
+    if (editingFolderId) {
+      const f = getFolder(editingFolderId);
+      if (f) Object.assign(f, { name, parentId, color: editDraft.color, icon: editDraft.icon });
+    } else {
+      const nf = { id: genFolderId(), name, parentId, color: editDraft.color, icon: editDraft.icon, channelIds: [], createdAt: new Date().toISOString() };
+      folders.push(nf);
+      editingFolderId = nf.id;
+      selectedFolderId = nf.id;
+    }
+    saveFolders();
+    const savedId = editingFolderId;
+    closeFolderEditModal();
+    if (isFolderPageActive) {
+      if (folderPageMode === 'manage') {
+        renderFolderPage();
+        renderFolderManagePage();
+      } else {
+        openFolder(savedId);
+      }
+    } else {
+      selectedFolderId = savedId;
+    }
+    showToast('フォルダを保存しました');
+  }
+
+  function deleteFolder(id) {
+    const f = getFolder(id);
+    if (!f) return;
+    if (!window.confirm(`フォルダ「${f.name}」を削除しますか？\n（中のチャンネルは登録解除されません）`)) return;
+    folders.forEach(c => { if (c.parentId === id) c.parentId = f.parentId || null; });
+    folders = folders.filter(x => x.id !== id);
+    saveFolders();
+    if (selectedFolderId === id) selectedFolderId = null;
+    if (manageFolderFilter === id) manageFolderFilter = 'all';
+    closeFolderEditModal();
+    renderFolderPage();
+    if (folderPageMode === 'manage') {
+      renderFolderManagePage();
+    } else {
+      const next = selectedFolderId ? getFolder(selectedFolderId) : null;
+      if (next) loadFolderVideos(next, false);
+    }
+    showToast('フォルダを削除しました');
+  }
+
+  // ---- チャンネルピッカー ----
+  let pickerFolderId = null;
+  let pickerSelected = new Set();
+
+  async function openFolderPicker(folderId) {
+    const f = getFolder(folderId);
+    if (!f || !folderChannelPicker) return;
+    pickerFolderId = folderId;
+    pickerSelected = new Set(f.channelIds);
+    const pickerNameEl = document.getElementById('folderPickerName');
+    const searchEl = document.getElementById('folderChannelSearch');
+    const onlyEl = document.getElementById('folderChannelOnlySelected');
+    if (pickerNameEl) pickerNameEl.textContent = f.name;
+    if (searchEl) searchEl.value = '';
+    if (onlyEl) onlyEl.checked = false;
+    folderChannelPicker.classList.remove('hidden');
+    const listEl = document.getElementById('folderChannelList');
+    if (listEl) listEl.innerHTML = '<p class="py-10 text-center text-xs text-lenval-muted">登録チャンネルを読み込み中...</p>';
+    await getSubscribedChannels(false);
+    renderFolderPicker();
+  }
+
+  function renderFolderPicker() {
+    const listEl = document.getElementById('folderChannelList');
+    if (!listEl) return;
+    const searchEl = document.getElementById('folderChannelSearch');
+    const onlyEl = document.getElementById('folderChannelOnlySelected');
+    const countEl = document.getElementById('folderPickerCount');
+    const q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+    const only = onlyEl ? onlyEl.checked : false;
+    const all = subscribedChannels.slice();
+    // 選択済みだが一覧に無いもの (別環境で保存されたもの) も表示
+    pickerSelected.forEach(id => { if (!all.some(c => c.id === id)) all.push({ id, title: id.startsWith('name:') ? id.slice(5) : id, avatar: '' }); });
+    const rows = all.filter(c => (!q || c.title.toLowerCase().includes(q)) && (!only || pickerSelected.has(c.id)));
+    if (countEl) countEl.textContent = String(pickerSelected.size);
+    if (rows.length === 0) {
+      listEl.innerHTML = '<p class="py-10 text-center text-xs text-lenval-muted dark:text-stone-400">チャンネルが見つかりません。<br>YouTubeにログインして「再取得」を押してください。</p>';
+      return;
+    }
+    listEl.innerHTML = rows.map(c => {
+      const url = c.id.startsWith('UC') ? `https://www.youtube.com/channel/${encodeURIComponent(c.id)}` : '';
+      return `<label class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer text-xs">
+        <input type="checkbox" data-picker-ch="${escapeHtml(c.id)}" ${pickerSelected.has(c.id) ? 'checked' : ''}>
+        ${folderChannelAvatarHtml(c, 'w-7 h-7')}
+        <span class="flex-1 min-w-0 truncate">${escapeHtml(c.title)}</span>
+        ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-lenval-muted hover:text-black dark:hover:text-white"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
+      </label>`;
+    }).join('');
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function closeFolderPicker() {
+    if (!folderChannelPicker || folderChannelPicker.classList.contains('hidden')) return;
+    const f = pickerFolderId ? getFolder(pickerFolderId) : null;
+    folderChannelPicker.classList.add('hidden');
+    if (f) {
+      const before = f.channelIds.slice().sort().join(',');
+      f.channelIds = Array.from(pickerSelected);
+      if (before !== f.channelIds.slice().sort().join(',')) {
+        saveFolders();
+        if (isFolderPageActive && selectedFolderId) {
+          renderFolderPage();
+          const cur = getFolder(selectedFolderId);
+          if (cur) loadFolderVideos(cur, false);
+        }
+      }
+    }
+    pickerFolderId = null;
+  }
+
+  // ---- 小さなメニュー (行メニュー / クイック追加) ----
+  function placeMenu(menu, anchorRect) {
+    menu.classList.remove('hidden');
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let left = Math.min(anchorRect.left, window.innerWidth - mw - 8);
+    let top = anchorRect.bottom + 4;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, anchorRect.top - mh - 4);
+    menu.style.left = Math.max(8, left) + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function hideFolderMenus() {
+    if (folderRowMenu) folderRowMenu.classList.add('hidden');
+    if (folderQuickAddMenu) folderQuickAddMenu.classList.add('hidden');
+  }
+
+  function showFolderRowMenu(folderId, rect) {
+    if (!folderRowMenu) return;
+    const f = getFolder(folderId);
+    if (!f) return;
+    const pid = f.parentId || null;
+    const siblings = folders.filter(x => (x.parentId || null) === pid);
+    const idx = siblings.findIndex(x => x.id === folderId);
+    const canMoveUp = idx > 0;
+    const canMoveDown = idx >= 0 && idx < siblings.length - 1;
+
+    const item = (act, label, extraClass = '') => `<button type="button" data-folder-menu-act="${act}" data-folder-id="${escapeHtml(folderId)}" class="w-full text-left px-3 py-2 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer flex items-center justify-between ${extraClass}"><span>${label}</span></button>`;
+
+    let html = '';
+    if (canMoveUp) {
+      html += item('move-up', '↑ 上へ移動');
+    }
+    if (canMoveDown) {
+      html += item('move-down', '↓ 下へ移動');
+    }
+    if (canMoveUp || canMoveDown) {
+      html += '<div class="my-1 border-t border-stone-200 dark:border-stone-800"></div>';
+    }
+    html += item('edit', '名前・アイコンを編集');
+    html += item('channels', 'チャンネルを設定');
+    html += item('subfolder', 'サブフォルダを作成');
+    html += item('delete', '削除', 'text-red-600 dark:text-red-400');
+
+    folderRowMenu.innerHTML = html;
+    folderQuickAddMenu.classList.add('hidden');
+    placeMenu(folderRowMenu, rect);
+  }
+
+  function showFolderQuickAdd(rect) {
+    if (!folderQuickAddMenu || !currentModalVideo) return;
+    const v = currentModalVideo;
+    const chId = v.channelId || ('name:' + (v.channel || ''));
+    if (!v.channel && !v.channelId) { showToast('チャンネル情報が取得できません'); return; }
+    getSubscribedChannels(false).then(() => {
+      const byName = subscribedChannels.find(c => c.title === v.channel);
+      const targetId = v.channelId || (byName ? byName.id : chId);
+      let html = `<p class="px-3 py-1.5 text-[10px] text-stone-400 truncate">「${escapeHtml(v.channel || '')}」をフォルダに追加</p>`;
+      if (folders.length === 0) {
+        html += '<p class="px-3 py-2 text-stone-400">フォルダがありません</p>';
+      } else {
+        html += folders.map(f => {
+          const on = f.channelIds.includes(targetId);
+          return `<button type="button" data-quick-folder="${escapeHtml(f.id)}" data-quick-channel="${escapeHtml(targetId)}" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-stone-800 cursor-pointer"><span class="w-4 h-4 rounded flex items-center justify-center text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-2.5 h-2.5"></i></span><span class="flex-1 text-left truncate">${escapeHtml(f.name)}</span>${on ? '<i data-lucide="check" class="w-3.5 h-3.5 text-emerald-400"></i>' : ''}</button>`;
+        }).join('');
+      }
+      html += '<button type="button" data-quick-new class="w-full flex items-center gap-2 px-3 py-2 mt-1 border-t border-stone-800 hover:bg-stone-800 cursor-pointer"><i data-lucide="folder-plus" class="w-3.5 h-3.5"></i><span>新しいフォルダを作成</span></button>';
+      folderQuickAddMenu.innerHTML = html;
+      folderRowMenu.classList.add('hidden');
+      placeMenu(folderQuickAddMenu, rect);
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    });
+  }
+
+  // ---- フォルダ管理画面 (チャンネル一覧 + ドラッグ&ドロップ) ----
+  function renderFolderManagePage() {
+    const filterSel = document.getElementById('manageFolderFilterSelect');
+    const bulkSel = document.getElementById('manageBulkFolderSelect');
+    const chip = document.getElementById('manageActiveFilterChip');
+    if (filterSel) {
+      filterSel.innerHTML = '<option value="all">すべて</option><option value="unassigned">未分類のみ</option>' +
+        folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('');
+      if (manageFolderFilter !== 'all' && manageFolderFilter !== 'unassigned' && !getFolder(manageFolderFilter)) {
+        manageFolderFilter = 'all';
+      }
+      filterSel.value = manageFolderFilter;
+    }
+    if (bulkSel) {
+      bulkSel.innerHTML = folders.length
+        ? folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('')
+        : '<option value="">フォルダがありません</option>';
+    }
+    if (chip) {
+      if (manageFolderFilter === 'all') {
+        chip.classList.add('hidden');
+      } else {
+        const label = manageFolderFilter === 'unassigned' ? '未分類のみ' : (getFolder(manageFolderFilter)?.name || '');
+        chip.classList.remove('hidden');
+        chip.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" id="manageClearFilterBtn" class="hover:text-red-500 cursor-pointer" title="フィルタ解除">×</button>`;
+      }
+    }
+    renderManageChannelTable();
+  }
+
+  function getFilteredManageChannels() {
+    const q = manageSearchQuery.trim().toLowerCase();
+    const assignedAny = new Set();
+    folders.forEach(f => f.channelIds.forEach(id => assignedAny.add(id)));
+    let filterSet = null;
+    if (manageFolderFilter !== 'all' && manageFolderFilter !== 'unassigned') {
+      const tf = getFolder(manageFolderFilter);
+      filterSet = tf ? new Set(getFolderChannelIds(tf)) : new Set();
+    }
+    const list = subscribedChannels.filter(ch => {
+      if (q && !String(ch.title || '').toLowerCase().includes(q)) return false;
+      if (manageFolderFilter === 'unassigned') return !assignedAny.has(ch.id);
+      if (filterSet) return filterSet.has(ch.id);
+      return true;
+    });
+    list.sort((a, b) => {
+      const cmp = String(a.title || '').localeCompare(String(b.title || ''), 'ja');
+      return manageSortAsc ? cmp : -cmp;
+    });
+    return list;
+  }
+
+  function renderManageChannelTable() {
+    const validIds = new Set(subscribedChannels.map(c => c.id));
+    manageSelectedIds.forEach(id => { if (!validIds.has(id)) manageSelectedIds.delete(id); });
+    const tbody = document.getElementById('manageChannelTableBody');
+    const infoEl = document.getElementById('managePageInfo');
+    const prevBtn = document.getElementById('managePrevPageBtn');
+    const nextBtn = document.getElementById('manageNextPageBtn');
+    const allCb = document.getElementById('manageSelectAllCb');
+    const sortArrow = document.getElementById('manageSortArrow');
+    if (!tbody) return;
+    if (sortArrow) sortArrow.textContent = manageSortAsc ? '↑' : '↓';
+
+    const list = getFilteredManageChannels();
+    const total = list.length;
+    const per = managePageSize === 'all' ? Math.max(1, total) : Number(managePageSize) || 50;
+    const maxPage = Math.max(1, Math.ceil(total / per));
+    if (managePage > maxPage) managePage = maxPage;
+    if (managePage < 1) managePage = 1;
+    const startIdx = total === 0 ? 0 : (managePage - 1) * per;
+    const slice = list.slice(startIdx, startIdx + per);
+
+    if (infoEl) infoEl.textContent = total === 0 ? '0-0/0' : `${startIdx + 1}-${startIdx + slice.length}/${total}`;
+    if (prevBtn) prevBtn.disabled = managePage <= 1;
+    if (nextBtn) nextBtn.disabled = managePage >= maxPage;
+
+    if (slice.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">該当するチャンネルがありません</td></tr>';
+    } else {
+      tbody.innerHTML = slice.map(ch => {
+        const checked = manageSelectedIds.has(ch.id);
+        const url = ch.id.startsWith('UC') ? `https://www.youtube.com/channel/${encodeURIComponent(ch.id)}` : '';
+        const belong = folders.filter(f => f.channelIds.includes(ch.id));
+        const pills = belong.length
+          ? belong.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><span>${escapeHtml(f.name)}</span><button type="button" data-manage-remove-ch="${escapeHtml(ch.id)}" data-manage-remove-folder="${escapeHtml(f.id)}" class="opacity-80 hover:opacity-100 ml-0.5 cursor-pointer" title="このフォルダから外す">×</button></span>`).join('')
+          : '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">未分類</span>';
+        return `<tr draggable="true" data-drag-channel="${escapeHtml(ch.id)}" class="hover:bg-lenval-surface/50 dark:hover:bg-stone-900/40 transition-colors">
+          <td class="py-2.5 px-3"><div class="flex items-center gap-2"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}><i data-lucide="grip-vertical" class="w-3.5 h-3.5 text-lenval-muted cursor-grab flex-shrink-0"></i></div></td>
+          <td class="py-2.5 px-3"><div class="flex items-center gap-2.5 min-w-0">${folderChannelAvatarHtml(ch, 'w-7 h-7')}<span class="font-medium truncate max-w-[260px]">${escapeHtml(ch.title)}</span>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-lenval-muted hover:text-black dark:hover:text-white flex-shrink-0"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}</div></td>
+          <td class="py-2.5 px-3"><div class="flex flex-wrap items-center gap-1.5">${pills}</div></td>
+        </tr>`;
+      }).join('');
+    }
+    if (allCb) {
+      allCb.checked = slice.length > 0 && slice.every(ch => manageSelectedIds.has(ch.id));
+    }
+    const bulkBar = document.getElementById('manageBulkBar');
+    const bulkCount = document.getElementById('manageBulkCount');
+    if (bulkBar) bulkBar.classList.toggle('hidden', manageSelectedIds.size === 0);
+    if (bulkCount) bulkCount.textContent = String(manageSelectedIds.size);
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function addChannelsToFolder(folderId, channelIds) {
+    const f = getFolder(folderId);
+    if (!f || !Array.isArray(channelIds) || channelIds.length === 0) return;
+    let added = 0;
+    channelIds.forEach(id => {
+      if (id && !f.channelIds.includes(id)) {
+        f.channelIds.push(id);
+        added++;
+      }
+    });
+    if (added > 0) {
+      saveFolders();
+      showToast(`「${f.name}」に ${added} チャンネルを追加しました`);
+      renderFolderPage();
+      renderFolderManagePage();
+    } else {
+      showToast(`「${f.name}」にはすでに追加済みです`);
+    }
+  }
+
+  // ---- イベント ----
+  function bindFolderEvents() {
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+    ['folderCreateBtn', 'folderCreateBtn2', 'folderEmptyCreateBtn'].forEach(id => on(id, () => openFolderEditModal(null, null)));
+    on('folderEditCloseBtn', closeFolderEditModal);
+    on('folderEditCancelBtn', closeFolderEditModal);
+    on('folderSaveBtn', saveFolderFromModal);
+    on('folderDeleteBtn', () => { if (editingFolderId) deleteFolder(editingFolderId); });
+    on('folderEditBtn', () => { if (selectedFolderId) openFolderEditModal(selectedFolderId); });
+    on('folderChannelsBtn', () => { if (selectedFolderId) openFolderPicker(selectedFolderId); });
+    on('folderPickerDoneBtn', closeFolderPicker);
+    on('folderRefreshBtn', () => { const f = getFolder(selectedFolderId); if (f) { folderVideoCache.clear(); loadFolderVideos(f, true); } });
+    on('folderChannelReloadBtn', async () => {
+      const list = document.getElementById('folderChannelList');
+      if (list) list.innerHTML = '<p class="py-10 text-center text-xs text-lenval-muted">登録チャンネルを再取得中...</p>';
+      await getSubscribedChannels(true);
+      renderFolderPicker();
+    });
+    on('folderPlayAllBtn', () => {
+      const list = getVisibleFolderVideos().filter(v => !isShortVideo(v));
+      const src = list.length ? list : getVisibleFolderVideos();
+      if (!src.length) { showToast('再生できる動画がありません'); return; }
+      if (currentPlaybackMode === 'youtube_tab' && src.length > 1) {
+        const ids = src.slice(0, 50).map(v => v.id).join(',');
+        window.open(`https://www.youtube.com/watch_videos?video_ids=${ids}`, '_blank', 'noopener,noreferrer');
+      } else {
+        playVideo(src[0]);
+      }
+    });
+    if (folderEditModal) {
+      folderEditModal.addEventListener('click', (e) => {
+        if (e.target === folderEditModal) { closeFolderEditModal(); return; }
+        const c = e.target.closest('[data-folder-color]');
+        if (c) { editDraft.color = c.getAttribute('data-folder-color'); renderFolderEditPalettes(); return; }
+        const i = e.target.closest('[data-folder-icon]');
+        if (i) { editDraft.icon = i.getAttribute('data-folder-icon'); renderFolderEditPalettes(); }
+      });
+      const nameInputEl = document.getElementById('folderNameInput');
+      if (nameInputEl) nameInputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFolderFromModal(); });
+    }
+    if (folderChannelPicker) {
+      folderChannelPicker.addEventListener('click', (e) => { if (e.target === folderChannelPicker) closeFolderPicker(); });
+      folderChannelPicker.addEventListener('change', (e) => {
+        const cb = e.target.closest('[data-picker-ch]');
+        if (cb) {
+          const id = cb.getAttribute('data-picker-ch');
+          if (cb.checked) pickerSelected.add(id); else pickerSelected.delete(id);
+          const cntEl = document.getElementById('folderPickerCount');
+          if (cntEl) cntEl.textContent = String(pickerSelected.size);
+        } else if (e.target.id === 'folderChannelOnlySelected') {
+          renderFolderPicker();
+        }
+      });
+      const chSearchEl = document.getElementById('folderChannelSearch');
+      if (chSearchEl) chSearchEl.addEventListener('input', renderFolderPicker);
+    }
+    if (viewFolder) {
+      viewFolder.addEventListener('click', (e) => {
+        const openVidBtn = e.target.closest('[data-folder-open-videos]');
+        if (openVidBtn) {
+          e.stopPropagation();
+          hideFolderMenus();
+          openFolderVideosMode(openVidBtn.getAttribute('data-folder-open-videos'));
+          return;
+        }
+        const menuBtn = e.target.closest('[data-folder-menu]');
+        if (menuBtn) { e.stopPropagation(); showFolderRowMenu(menuBtn.getAttribute('data-folder-menu'), menuBtn.getBoundingClientRect()); return; }
+        const row = e.target.closest('[data-folder-select]');
+        if (row) {
+          hideFolderMenus();
+          const fid = row.getAttribute('data-folder-select');
+          if (folderPageMode === 'manage') {
+            manageFolderFilter = manageFolderFilter === fid ? 'all' : fid;
+            managePage = 1;
+            renderFolderPage();
+            renderFolderManagePage();
+          } else {
+            openFolder(fid);
+          }
+          return;
+        }
+        const chip = e.target.closest('[data-folder-chip]');
+        if (chip) {
+          const id = chip.getAttribute('data-folder-chip');
+          folderChannelFilter = folderChannelFilter === id ? null : id;
+          const f = getFolder(selectedFolderId);
+          if (f) renderFolderChips(f);
+          renderFolderVideos();
+          return;
+        }
+        const t = e.target.closest('[data-folder-type]');
+        if (t) { folderTypeFilter = t.getAttribute('data-folder-type'); renderFolderControls(); renderFolderVideos(); return; }
+        const l = e.target.closest('[data-folder-layout]');
+        if (l) { folderLayout = l.getAttribute('data-folder-layout'); renderFolderControls(); renderFolderVideos(); return; }
+        if (e.target.closest('[data-folder-open-picker]') && selectedFolderId) openFolderPicker(selectedFolderId);
+        if (e.target.closest('#manageClearFilterBtn')) {
+          manageFolderFilter = 'all';
+          managePage = 1;
+          renderFolderPage();
+          renderFolderManagePage();
+        }
+      });
+      const sortEl = document.getElementById('folderSortSelect');
+      if (sortEl) sortEl.addEventListener('change', (e) => { folderSort = e.target.value; renderFolderVideos(); });
+    }
+    if (folderNavDropdown) {
+      folderNavDropdown.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const fBtn = e.target.closest('[data-nav-folder-id]');
+        if (fBtn) {
+          toggleFolderNavDropdown(false);
+          openFolderVideosMode(fBtn.getAttribute('data-nav-folder-id'));
+          return;
+        }
+        if (e.target.closest('#folderNavCreateBtn')) {
+          toggleFolderNavDropdown(false);
+          openFolderEditModal(null, null);
+          return;
+        }
+        if (e.target.closest('#folderNavManageBtn')) {
+          toggleFolderNavDropdown(false);
+          openFolderManageMode();
+        }
+      });
+    }
+    let draggingFolderId = null;
+    if (folderListContainer) {
+      folderListContainer.addEventListener('dragstart', (e) => {
+        if (e.target.closest('button, a, input')) {
+          e.preventDefault();
+          return;
+        }
+        const row = e.target.closest('.folder-row[data-folder-id]');
+        if (!row) return;
+        draggingFolderId = row.getAttribute('data-folder-id');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', draggingFolderId);
+        }
+        row.classList.add('folder-dragging');
+      });
+
+      folderListContainer.addEventListener('dragend', () => {
+        draggingFolderId = null;
+        folderListContainer.querySelectorAll('.folder-dragging').forEach(el => el.classList.remove('folder-dragging'));
+        folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
+          el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
+        });
+      });
+
+      folderListContainer.addEventListener('dragover', (e) => {
+        if (draggingChannelIds && draggingChannelIds.length > 0) {
+          const row = e.target.closest('[data-folder-drop]');
+          if (!row) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          folderListContainer.querySelectorAll('.folder-drop-target').forEach(el => {
+            if (el !== row) el.classList.remove('folder-drop-target');
+          });
+          row.classList.add('folder-drop-target');
+          return;
+        }
+
+        if (draggingFolderId) {
+          const row = e.target.closest('.folder-row[data-folder-id]');
+          if (!row) return;
+          const targetId = row.getAttribute('data-folder-id');
+          if (targetId === draggingFolderId) {
+            row.classList.remove('folder-drop-before', 'folder-drop-after');
+            return;
+          }
+          const descendants = getFolderDescendantIds(draggingFolderId);
+          if (descendants.includes(targetId)) return;
+
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+          const rect = row.getBoundingClientRect();
+          const relY = e.clientY - rect.top;
+          const isBefore = relY < rect.height / 2;
+
+          folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after').forEach(el => {
+            if (el !== row) el.classList.remove('folder-drop-before', 'folder-drop-after');
+          });
+
+          if (isBefore) {
+            row.classList.add('folder-drop-before');
+            row.classList.remove('folder-drop-after');
+          } else {
+            row.classList.add('folder-drop-after');
+            row.classList.remove('folder-drop-before');
+          }
+        }
+      });
+
+      folderListContainer.addEventListener('dragleave', (e) => {
+        const row = e.target.closest('.folder-row');
+        if (row && !row.contains(e.relatedTarget)) {
+          row.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
+        }
+      });
+
+      folderListContainer.addEventListener('drop', (e) => {
+        const row = e.target.closest('.folder-row[data-folder-id]');
+        const wasBefore = row ? row.classList.contains('folder-drop-before') : false;
+
+        folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
+          el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
+        });
+
+        if (draggingChannelIds && draggingChannelIds.length > 0) {
+          if (!row) return;
+          e.preventDefault();
+          let ids = draggingChannelIds.slice();
+          if (ids.length === 0 && e.dataTransfer) {
+            try {
+              const parsed = JSON.parse(e.dataTransfer.getData('application/json') || '[]');
+              if (Array.isArray(parsed)) ids = parsed;
+            } catch (err) {}
+          }
+          addChannelsToFolder(row.getAttribute('data-folder-drop'), ids);
+          return;
+        }
+
+        if (draggingFolderId && row) {
+          e.preventDefault();
+          const targetId = row.getAttribute('data-folder-id');
+          if (targetId && targetId !== draggingFolderId) {
+            const position = wasBefore ? 'before' : 'after';
+            reorderFolder(draggingFolderId, targetId, position);
+          }
+          draggingFolderId = null;
+        }
+      });
+    }
+    const manageTbody = document.getElementById('manageChannelTableBody');
+    if (manageTbody) {
+      manageTbody.addEventListener('dragstart', (e) => {
+        if (e.target.closest('input, button, a')) { e.preventDefault(); return; }
+        const tr = e.target.closest('tr[data-drag-channel]');
+        if (!tr) return;
+        const chId = tr.getAttribute('data-drag-channel');
+        draggingChannelIds = manageSelectedIds.has(chId) ? Array.from(manageSelectedIds) : [chId];
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'copy';
+          e.dataTransfer.setData('application/json', JSON.stringify(draggingChannelIds));
+        }
+        tr.classList.add('is-dragging');
+      });
+      manageTbody.addEventListener('dragend', () => {
+        draggingChannelIds = [];
+        manageTbody.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+        if (folderListContainer) folderListContainer.querySelectorAll('.folder-drop-target').forEach(el => el.classList.remove('folder-drop-target'));
+      });
+      manageTbody.addEventListener('change', (e) => {
+        const cb = e.target.closest('[data-manage-cb]');
+        if (!cb) return;
+        const id = cb.getAttribute('data-manage-cb');
+        if (cb.checked) manageSelectedIds.add(id); else manageSelectedIds.delete(id);
+        renderManageChannelTable();
+      });
+      manageTbody.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-manage-remove-ch]');
+        if (!rm) return;
+        const chId = rm.getAttribute('data-manage-remove-ch');
+        const fid = rm.getAttribute('data-manage-remove-folder');
+        const f = getFolder(fid);
+        if (!f) return;
+        f.channelIds = f.channelIds.filter(x => x !== chId);
+        saveFolders();
+        renderFolderPage();
+        renderFolderManagePage();
+        showToast(`「${f.name}」から外しました`);
+      });
+    }
+    on('manageChannelReloadBtn', async () => {
+      const tbody = document.getElementById('manageChannelTableBody');
+      if (tbody) tbody.innerHTML = '<tr><td colspan="3" class="py-12 text-center text-xs text-lenval-muted">登録チャンネルを再取得中...</td></tr>';
+      await getSubscribedChannels(true);
+      renderFolderManagePage();
+    });
+    const mSearch = document.getElementById('manageChannelSearch');
+    if (mSearch) mSearch.addEventListener('input', (e) => { manageSearchQuery = e.target.value; managePage = 1; renderManageChannelTable(); });
+    const mFilter = document.getElementById('manageFolderFilterSelect');
+    if (mFilter) mFilter.addEventListener('change', (e) => { manageFolderFilter = e.target.value; managePage = 1; renderFolderPage(); renderFolderManagePage(); });
+    on('manageSortChannelBtn', () => { manageSortAsc = !manageSortAsc; renderManageChannelTable(); });
+    const mAllCb = document.getElementById('manageSelectAllCb');
+    if (mAllCb) mAllCb.addEventListener('change', (e) => {
+      const list = getFilteredManageChannels();
+      const per = managePageSize === 'all' ? Math.max(1, list.length) : Number(managePageSize) || 50;
+      const slice = list.slice((managePage - 1) * per, managePage * per);
+      slice.forEach(ch => { if (e.target.checked) manageSelectedIds.add(ch.id); else manageSelectedIds.delete(ch.id); });
+      renderManageChannelTable();
+    });
+    const mPageSize = document.getElementById('managePageSizeSelect');
+    if (mPageSize) mPageSize.addEventListener('change', (e) => { managePageSize = e.target.value; managePage = 1; renderManageChannelTable(); });
+    on('managePrevPageBtn', () => { if (managePage > 1) { managePage--; renderManageChannelTable(); } });
+    on('manageNextPageBtn', () => { managePage++; renderManageChannelTable(); });
+    on('manageBulkAddBtn', () => {
+      const sel = document.getElementById('manageBulkFolderSelect');
+      if (sel && sel.value) addChannelsToFolder(sel.value, Array.from(manageSelectedIds));
+    });
+    on('manageBulkClearBtn', () => { manageSelectedIds.clear(); renderManageChannelTable(); });
+    if (folderRowMenu) {
+      folderRowMenu.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-folder-menu-act]');
+        if (!b) return;
+        const act = b.getAttribute('data-folder-menu-act');
+        const id = b.getAttribute('data-folder-id');
+        hideFolderMenus();
+        if (act === 'move-up') moveFolder(id, 'up');
+        else if (act === 'move-down') moveFolder(id, 'down');
+        else if (act === 'edit') openFolderEditModal(id);
+        else if (act === 'channels') openFolderPicker(id);
+        else if (act === 'subfolder') openFolderEditModal(null, id);
+        else if (act === 'delete') deleteFolder(id);
+      });
+    }
+    if (folderQuickAddMenu) {
+      folderQuickAddMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nb = e.target.closest('[data-quick-new]');
+        if (nb) { hideFolderMenus(); openFolderEditModal(null, null); return; }
+        const b = e.target.closest('[data-quick-folder]');
+        if (!b) return;
+        const f = getFolder(b.getAttribute('data-quick-folder'));
+        const chId = b.getAttribute('data-quick-channel');
+        if (!f || !chId) return;
+        if (f.channelIds.includes(chId)) {
+          f.channelIds = f.channelIds.filter(x => x !== chId);
+          showToast(`「${f.name}」から外しました`);
+        } else {
+          f.channelIds.push(chId);
+          showToast(`「${f.name}」に追加しました`);
+        }
+        saveFolders();
+        hideFolderMenus();
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#folderRowMenu, #folderQuickAddMenu, [data-folder-menu], [data-action="modal-folder"]')) hideFolderMenus();
+      if (!e.target.closest('#folderNavContainer')) toggleFolderNavDropdown(false);
+    });
+  }
+  bindFolderEvents();
+
+  // =================================================================
+  // 16. グローバルイベント委譲 (ブックマーク・詳細メニュー・モーダルボタン)
   // =================================================================
   document.addEventListener('click', (e) => {
     const actionTarget = e.target.closest('[data-action]');
     if (!actionTarget) return;
 
-    e.stopPropagation();
     const action = actionTarget.getAttribute('data-action');
+    if (action === 'external-link') {
+      e.stopPropagation();
+      return;
+    }
+
+    e.stopPropagation();
     if (action === 'bookmark') {
-      alert('ブックマークに保存しました');
+      const vid = actionTarget.getAttribute('data-video-id');
+      toggleBookmark(vid);
     } else if (action === 'more-menu') {
-      alert('詳細メニュー');
+      showToast('詳細メニュー');
     } else if (action === 'modal-bookmark') {
-      alert('ブックマークに保存しました');
+      if (currentModalVideo && currentModalVideo.id) {
+        toggleBookmark(currentModalVideo.id);
+      } else {
+        showToast('ブックマークに保存しました');
+      }
     } else if (action === 'modal-folder') {
-      alert('フォルダに追加しました');
+      showFolderQuickAdd(actionTarget.getBoundingClientRect());
     }
   });
 
-  // 拡張機能ストレージ (chrome.storage) との連携同期
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['tubeFolio_custom_videos'], (result) => {
-      if (result.tubeFolio_custom_videos && Array.isArray(result.tubeFolio_custom_videos)) {
-        result.tubeFolio_custom_videos.forEach(v => {
-          addVideoToUi(v.id, v.title, v.channel || 'Vivaldi Import');
-        });
+  // =================================================================
+  // 17. Google Drive (appDataFolder) データ同期 & モーダルUI制御
+  // =================================================================
+  const driveSyncModal = document.getElementById('driveSyncModal');
+  const menuDriveSyncBtn = document.getElementById('menuDriveSyncBtn');
+  const menuDriveStatusBadge = document.getElementById('menuDriveStatusBadge');
+  let driveSyncTimer = null;
+  let isApplyingRemoteSync = false;
+  let lastDriveAutoSyncAt = 0;
+
+  function collectSyncData() {
+    return {
+      folders: Array.isArray(folders) ? folders : [],
+      bookmarks: Array.from(bookmarkedIds),
+      bookmarkVideos: bookmarkedVideos && typeof bookmarkedVideos === 'object' ? bookmarkedVideos : {},
+      customVideos: Array.isArray(customVideos) ? customVideos : []
+    };
+  }
+
+  function applySyncData(data) {
+    if (!data || typeof data !== 'object') return;
+    isApplyingRemoteSync = true;
+    try {
+      if (Array.isArray(data.folders)) {
+        folders = data.folders.filter(f => f && f.id && f.name);
+        folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
+        localStorage.setItem('tubeFolio_folders', JSON.stringify(folders));
       }
+      if (Array.isArray(data.bookmarks)) {
+        bookmarkedIds = new Set(data.bookmarks);
+        localStorage.setItem('tubeFolio_bookmarks', JSON.stringify(Array.from(bookmarkedIds)));
+      }
+      if (data.bookmarkVideos && typeof data.bookmarkVideos === 'object' && !Array.isArray(data.bookmarkVideos)) {
+        bookmarkedVideos = data.bookmarkVideos;
+        localStorage.setItem('tubeFolio_bookmark_videos', JSON.stringify(bookmarkedVideos));
+      }
+      if (Array.isArray(data.customVideos)) {
+        customVideos = data.customVideos;
+        if (isExtensionEnv) {
+          chrome.storage.local.set({ tubeFolio_custom_videos: customVideos }).catch(() => {});
+        }
+      }
+      renderAllViews();
+      renderFolderNavDropdown();
+      if (isFolderPageActive) {
+        renderFolderPage();
+        if (folderPageMode === 'manage') renderFolderManagePage();
+      }
+    } finally {
+      isApplyingRemoteSync = false;
+    }
+  }
+
+  function scheduleDriveSync() {
+    if (isApplyingRemoteSync || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    const nowIso = new Date().toISOString();
+    const localData = collectSyncData();
+    chrome.storage.local.get(['tubeFolio_drive_meta', 'tubeFolio_drive_auth'], (res) => {
+      const prevMeta = (res && res.tubeFolio_drive_meta) || {};
+      const auth = (res && res.tubeFolio_drive_auth) || {};
+      chrome.storage.local.set({
+        tubeFolio_sync_snapshot: { updatedAt: nowIso, data: localData },
+        tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
+      });
+      if (!auth.connected) return;
+      if (driveSyncTimer) clearTimeout(driveSyncTimer);
+      driveSyncTimer = setTimeout(() => {
+        chrome.runtime.sendMessage({
+          action: 'DRIVE_SYNC_NOW',
+          mode: 'auto',
+          localData: collectSyncData(),
+          localUpdatedAt: nowIso,
+          interactive: false
+        }, (syncRes) => {
+          if (syncRes && syncRes.success) {
+            lastDriveAutoSyncAt = Date.now();
+            if ((syncRes.actionTaken === 'pulled' || syncRes.actionTaken === 'merged') && syncRes.data) {
+              applySyncData(syncRes.data);
+            }
+          }
+          refreshDriveSyncUI();
+        });
+      }, 2000);
+    });
+  }
+
+  function formatSyncDateTime(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '-';
+    return d.toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function refreshDriveSyncUI() {
+    const data = collectSyncData();
+    const fEl = document.getElementById('driveCountFolders');
+    const bEl = document.getElementById('driveCountBookmarks');
+    const cEl = document.getElementById('driveCountCustomVideos');
+    if (fEl) fEl.textContent = String(data.folders.length);
+    if (bEl) bEl.textContent = String(data.bookmarks.length);
+    if (cEl) cEl.textContent = String(data.customVideos.length);
+
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    chrome.runtime.sendMessage({ action: 'DRIVE_GET_STATUS' }, (res) => {
+      if (chrome.runtime.lastError || !res || !res.success) return;
+      const connected = !!res.connected;
+      if (menuDriveStatusBadge) {
+        menuDriveStatusBadge.textContent = connected ? '連携中' : '未連携';
+        menuDriveStatusBadge.className = connected
+          ? 'text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono whitespace-nowrap flex-shrink-0'
+          : 'text-[9px] px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap flex-shrink-0';
+      }
+      const badge = document.getElementById('driveSyncStatusBadge');
+      const accEl = document.getElementById('driveSyncAccountText');
+      const timeEl = document.getElementById('driveSyncLastTimeText');
+      const errBox = document.getElementById('driveSyncErrorBox');
+      const clientIdIn = document.getElementById('driveClientIdInput');
+      const secretIn = document.getElementById('driveClientSecretInput');
+      const redirectIn = document.getElementById('driveRedirectUriInput');
+      const outActions = document.getElementById('driveLoggedOutActions');
+      const inActions = document.getElementById('driveLoggedInActions');
+      const cfgSection = document.getElementById('driveConfigSection');
+
+      if (badge) {
+        badge.textContent = connected ? '連携中' : '未連携';
+        badge.className = connected
+          ? 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-medium'
+          : 'text-[10px] px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-medium';
+      }
+      if (accEl) accEl.textContent = connected ? (res.email || 'Google アカウント') : '-';
+      if (timeEl) timeEl.textContent = formatSyncDateTime(res.meta && res.meta.lastSyncAt);
+      if (errBox) {
+        const errMsg = res.meta && res.meta.lastError;
+        errBox.classList.toggle('hidden', !errMsg);
+        if (errMsg) errBox.textContent = errMsg;
+      }
+      if (clientIdIn && !clientIdIn.value && res.clientId) clientIdIn.value = res.clientId;
+      if (secretIn && !secretIn.value && res.hasClientSecret) secretIn.placeholder = '設定済み（変更時のみ入力）';
+      if (redirectIn && res.redirectUri) redirectIn.value = res.redirectUri;
+      if (outActions) outActions.classList.toggle('hidden', connected);
+      if (inActions) inActions.classList.toggle('hidden', !connected);
+      if (cfgSection && connected && !cfgSection.dataset.userToggled) {
+        cfgSection.classList.add('hidden');
+      }
+    });
+  }
+
+  function openDriveSyncModal() {
+    if (!driveSyncModal) return;
+    if (titleSettingsMenu) {
+      titleSettingsMenu.classList.remove('menu-visible');
+      titleSettingsMenu.classList.add('menu-hidden');
+    }
+    driveSyncModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    refreshDriveSyncUI();
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function closeDriveSyncModal() {
+    if (!driveSyncModal) return;
+    driveSyncModal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  function initDriveSync() {
+    refreshDriveSyncUI();
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    chrome.runtime.sendMessage({ action: 'DRIVE_GET_STATUS' }, (res) => {
+      if (chrome.runtime.lastError || !res || !res.success || !res.connected) return;
+      chrome.runtime.sendMessage({
+        action: 'DRIVE_SYNC_NOW',
+        mode: 'auto',
+        localData: collectSyncData(),
+        localUpdatedAt: (res.meta && res.meta.localUpdatedAt) || new Date().toISOString(),
+        interactive: false
+      }, (syncRes) => {
+        if (syncRes && syncRes.success) {
+          lastDriveAutoSyncAt = Date.now();
+          if ((syncRes.actionTaken === 'pulled' || syncRes.actionTaken === 'merged') && syncRes.data) {
+            applySyncData(syncRes.data);
+          }
+        }
+        refreshDriveSyncUI();
+      });
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastDriveAutoSyncAt < 5 * 60 * 1000) return;
+    initDriveSync();
+  });
+
+  if (menuDriveSyncBtn) {
+    menuDriveSyncBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openDriveSyncModal();
+    });
+  }
+  const driveSyncModalCloseBtn = document.getElementById('driveSyncModalCloseBtn');
+  if (driveSyncModalCloseBtn) driveSyncModalCloseBtn.addEventListener('click', closeDriveSyncModal);
+  if (driveSyncModal) {
+    driveSyncModal.addEventListener('click', (e) => {
+      if (e.target === driveSyncModal) closeDriveSyncModal();
+    });
+  }
+
+  const driveConfigToggleBtn = document.getElementById('driveConfigToggleBtn');
+  if (driveConfigToggleBtn) {
+    driveConfigToggleBtn.addEventListener('click', () => {
+      const sec = document.getElementById('driveConfigSection');
+      const chev = document.getElementById('driveConfigChevron');
+      if (!sec) return;
+      sec.dataset.userToggled = '1';
+      sec.classList.toggle('hidden');
+      if (chev) chev.classList.toggle('rotate-180', !sec.classList.contains('hidden'));
+    });
+  }
+
+  const driveCopyRedirectBtn = document.getElementById('driveCopyRedirectBtn');
+  if (driveCopyRedirectBtn) {
+    driveCopyRedirectBtn.addEventListener('click', () => {
+      const inp = document.getElementById('driveRedirectUriInput');
+      if (!inp || !inp.value) return;
+      navigator.clipboard.writeText(inp.value).then(() => {
+        showToast('リダイレクト URI をコピーしました');
+      }).catch(() => {
+        inp.select();
+        document.execCommand('copy');
+        showToast('リダイレクト URI をコピーしました');
+      });
+    });
+  }
+
+  const driveSaveConfigBtn = document.getElementById('driveSaveConfigBtn');
+  if (driveSaveConfigBtn) {
+    driveSaveConfigBtn.addEventListener('click', () => {
+      const cid = (document.getElementById('driveClientIdInput')?.value || '').trim();
+      const csec = (document.getElementById('driveClientSecretInput')?.value || '').trim();
+      if (!cid) { showToast('OAuth 2.0 Client ID を入力してください'); return; }
+      chrome.runtime.sendMessage({ action: 'DRIVE_SAVE_CONFIG', clientId: cid, clientSecret: csec || undefined }, (res) => {
+        if (res && res.success) {
+          showToast('クライアント設定を保存しました');
+          refreshDriveSyncUI();
+        } else {
+          showToast(res?.error || '設定の保存に失敗しました');
+        }
+      });
+    });
+  }
+
+  const driveConnectBtn = document.getElementById('driveConnectBtn');
+  if (driveConnectBtn) {
+    driveConnectBtn.addEventListener('click', () => {
+      const cid = (document.getElementById('driveClientIdInput')?.value || '').trim();
+      const csec = (document.getElementById('driveClientSecretInput')?.value || '').trim();
+      if (!cid) { showToast('先に OAuth 2.0 Client ID を入力してください'); return; }
+      driveConnectBtn.disabled = true;
+      chrome.runtime.sendMessage({ action: 'DRIVE_SAVE_CONFIG', clientId: cid, clientSecret: csec || undefined }, () => {
+        chrome.runtime.sendMessage({
+          action: 'DRIVE_CONNECT',
+          localData: collectSyncData(),
+          localUpdatedAt: new Date().toISOString()
+        }, (res) => {
+          driveConnectBtn.disabled = false;
+          if (res && res.success) {
+            lastDriveAutoSyncAt = Date.now();
+            if ((res.actionTaken === 'pulled' || res.actionTaken === 'merged') && res.data) {
+              applySyncData(res.data);
+            }
+            showToast('Google Drive と連携しました');
+          } else {
+            showToast(res?.error || 'Google Drive との連携に失敗しました');
+          }
+          refreshDriveSyncUI();
+        });
+      });
+    });
+  }
+
+  function runManualDriveSync(mode, interactive = true) {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    showToast('Google Drive と同期中...');
+    chrome.runtime.sendMessage({
+      action: 'DRIVE_SYNC_NOW',
+      mode,
+      localData: collectSyncData(),
+      localUpdatedAt: new Date().toISOString(),
+      interactive
+    }, (res) => {
+      if (res && res.success) {
+        lastDriveAutoSyncAt = Date.now();
+        if ((res.actionTaken === 'pulled' || res.actionTaken === 'merged') && res.data) {
+          applySyncData(res.data);
+        }
+        const msg = res.actionTaken === 'pushed' ? 'クラウドへアップロードしました'
+          : res.actionTaken === 'pulled' ? 'クラウドからデータを復元しました'
+          : res.actionTaken === 'merged' ? 'クラウドと統合して同期しました'
+          : 'すでに最新です';
+        showToast(msg);
+      } else {
+        showToast(res?.error || '同期に失敗しました');
+      }
+      refreshDriveSyncUI();
+    });
+  }
+
+  const driveSyncNowBtn = document.getElementById('driveSyncNowBtn');
+  if (driveSyncNowBtn) driveSyncNowBtn.addEventListener('click', () => runManualDriveSync('auto', true));
+
+  const drivePullBtn = document.getElementById('drivePullBtn');
+  if (drivePullBtn) {
+    drivePullBtn.addEventListener('click', () => {
+      if (!window.confirm('クラウド上のデータで現在のローカルデータ（フォルダ・ブックマーク・追加動画）を上書き復元しますか？')) return;
+      runManualDriveSync('pull', true);
+    });
+  }
+
+  const drivePushBtn = document.getElementById('drivePushBtn');
+  if (drivePushBtn) {
+    drivePushBtn.addEventListener('click', () => {
+      if (!window.confirm('現在のローカルデータでクラウド上の同期データを上書きしますか？')) return;
+      runManualDriveSync('push', true);
+    });
+  }
+
+  const driveDisconnectBtn = document.getElementById('driveDisconnectBtn');
+  if (driveDisconnectBtn) {
+    driveDisconnectBtn.addEventListener('click', () => {
+      if (!window.confirm('Google Drive との連携を解除しますか？（ローカルおよびクラウドのデータは削除されません）')) return;
+      chrome.runtime.sendMessage({ action: 'DRIVE_DISCONNECT' }, () => {
+        showToast('Google Drive との連携を解除しました');
+        refreshDriveSyncUI();
+      });
     });
   }
 });

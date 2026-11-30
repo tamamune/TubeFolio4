@@ -29,11 +29,13 @@
     "contextMenus",
     "cookies",
     "scripting",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "identity"
   ],
   "host_permissions": [
     "https://*.youtube.com/*",
-    "https://*.youtube-nocookie.com/*"
+    "https://*.youtube-nocookie.com/*",
+    "https://www.googleapis.com/*"
   ],
   "declarative_net_request": {
     "rule_resources": [

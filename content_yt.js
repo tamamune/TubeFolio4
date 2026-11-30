@@ -12,6 +12,7 @@ function extractHomeVideos() {
     const cards = document.querySelectorAll('ytd-rich-item-renderer:not(ytd-rich-section-renderer ytd-rich-item-renderer)');
     const videos = [];
     const seen = new Set();
+    const timeRegex = /(?:\d+\s*(?:秒|分|時間|日|週間|か月|ヶ月|年)前|\d+\s*(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s*ago|ライブ|LIVE|配信中|視聴中|watching|ストリーム配信|Streamed)/i;
 
     cards.forEach(card => {
       if (videos.length >= 24) return;
@@ -64,6 +65,17 @@ function extractHomeVideos() {
         }
       }
 
+      // 公開経過時間 (例: "2時間前", "3日前") を抽出
+      let publishedText = '';
+      const metaSpans = card.querySelectorAll('#metadata-line span, .yt-content-metadata-view-model__metadata-text, .yt-content-metadata-view-model-wiz__metadata-text, span.inline-metadata-item');
+      for (const sp of metaSpans) {
+        const txt = (sp.textContent || '').replace(/\s+/g, ' ').trim();
+        if (txt && timeRegex.test(txt)) {
+          publishedText = txt;
+          break;
+        }
+      }
+
       seen.add(vid);
       let thumbnail = imgEl ? (imgEl.src || '') : '';
       if (!thumbnail || thumbnail.startsWith('data:')) {
@@ -75,16 +87,78 @@ function extractHomeVideos() {
         title: title,
         channel: channel || 'YouTube',
         duration: duration,
+        publishedText: publishedText,
         thumbnail: thumbnail,
         category: 'recommended',
         isRecommended: true
       });
     });
 
+    // ショート動画カードも抽出 (最大12本)
+    let shortCount = 0;
+    const shortCards = document.querySelectorAll('ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer, ytd-rich-section-renderer a[href*="/shorts/"]');
+    shortCards.forEach(node => {
+      if (videos.length >= 36 || shortCount >= 12) return;
+      const linkEl = node.tagName === 'A' ? node : node.querySelector('a[href*="/shorts/"]');
+      if (!linkEl) return;
+      const href = linkEl.getAttribute('href') || '';
+      const sm = href.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+      if (!sm || seen.has(sm[1])) return;
+
+      const container = node.closest('ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer, ytd-rich-item-renderer') || node;
+      const titleEl = container.querySelector('.shortsLockupViewModelHostMetadataTitle span, .shortsLockupViewModelHostOutsideMetadataTitle span, #video-title, h3');
+      const title = ((titleEl && titleEl.textContent) || linkEl.getAttribute('title') || linkEl.getAttribute('aria-label') || '').split(',')[0].trim();
+      if (!title) return;
+
+      const subEl = container.querySelector('.shortsLockupViewModelHostMetadataSubhead span, .shortsLockupViewModelHostOutsideMetadataSubhead span, #metadata-line span');
+      const viewsText = subEl ? (subEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+
+      const imgEl = container.querySelector('img.yt-core-image, img');
+      let thumb = imgEl ? (imgEl.src || '') : '';
+      if (!thumb || thumb.startsWith('data:')) {
+        thumb = `https://i.ytimg.com/vi/${sm[1]}/oardefault.jpg`;
+      }
+
+      seen.add(sm[1]);
+      shortCount++;
+      videos.push({
+        id: sm[1],
+        title: title,
+        channel: 'YouTube Shorts',
+        duration: 'ショート',
+        publishedText: '',
+        viewsText: viewsText,
+        thumbnail: thumb,
+        category: 'recommended',
+        isRecommended: true,
+        isShort: true
+      });
+    });
+
+    // ページ上部のトピックフィルターチップを抽出
+    const chips = [];
+    const seenChipLabels = new Set();
+    const chipEls = document.querySelectorAll('ytd-feed-filter-chip-bar-renderer yt-chip-cloud-chip-renderer, ytd-feed-filter-chip-bar-renderer chip-shape');
+    chipEls.forEach((el, idx) => {
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || seenChipLabels.has(txt)) return;
+      seenChipLabels.add(txt);
+      const isSel = el.hasAttribute('selected') || el.getAttribute('aria-selected') === 'true' || el.classList.contains('iron-selected');
+      chips.push({
+        label: txt,
+        isSelected: isSel,
+        token: null,
+        browseId: null,
+        params: null,
+        isAll: idx === 0 || txt === 'すべて' || txt.toLowerCase() === 'all'
+      });
+    });
+
     if (videos.length > 0) {
       chrome.runtime.sendMessage({
         action: 'SAVE_YOUTUBE_RECOMMENDED_FEED',
-        videos: videos
+        videos: videos,
+        chips: chips
       }, () => {
         if (chrome.runtime.lastError) {}
       });
