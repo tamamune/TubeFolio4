@@ -1307,6 +1307,17 @@ document.addEventListener('DOMContentLoaded', () => {
     return matched;
   }
 
+  // チャンネルが登録済みか判定（未取得時は null を返す）
+  function isChannelSubscribed(v) {
+    if (!v || !Array.isArray(subscribedChannels) || subscribedChannels.length === 0) return null;
+    const chId = (v.channelId || '').trim();
+    const chNameLower = String(v.channel || '').trim().toLowerCase();
+    if (!chId && !chNameLower) return null;
+    return subscribedChannels.some(c =>
+      (chId && c.id === chId) || (chNameLower && String(c.title || '').trim().toLowerCase() === chNameLower)
+    );
+  }
+
   // チャンネル名・投稿時間の後ろにフォルダ名バッジを描画
   function renderVideoFolderBadgesHtml(v) {
     const matched = getFoldersForVideo(v);
@@ -1341,13 +1352,20 @@ document.addEventListener('DOMContentLoaded', () => {
       : '';
 
     const metaLine = [v.viewsText, v.publishedText].filter(Boolean).join(' ・ ');
+    const subStatus = isChannelSubscribed(v);
+    const subLineClass = subStatus === true ? 'yt-thumb-sub' : (subStatus === false ? 'yt-thumb-unsub' : '');
+    const isQuickSaved = quickSavedVideoIds.has(v.id);
+    const quickSaveTitle = `${quickSavePlaylistTitle || '後で見る'}に保存`;
 
     card.innerHTML = `
-      <div class="yt-thumb-wrap relative aspect-video w-full">
+      <div class="yt-thumb-wrap ${subLineClass} relative aspect-video w-full">
         <img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}"
              data-fallback="${FALLBACK_THUMB}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
+        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
+          <i data-lucide="${isQuickSaved ? 'check' : 'clock'}" class="w-3.5 h-3.5"></i>
+        </button>
         ${durBadge}
         <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <div class="w-11 h-11 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
@@ -1389,13 +1407,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const isBookmarked = bookmarkedIds.has(v.id);
     const subText = v.viewsText || v.publishedText || 'YouTube Shorts';
     const fallbackHq = `https://i.ytimg.com/vi/${escapeHtml(v.id)}/hqdefault.jpg`;
+    const subStatus = isChannelSubscribed(v);
+    const subLineClass = subStatus === true ? 'yt-thumb-sub' : (subStatus === false ? 'yt-thumb-unsub' : '');
+    const isQuickSaved = quickSavedVideoIds.has(v.id);
+    const quickSaveTitle = `${quickSavePlaylistTitle || '後で見る'}に保存`;
 
     card.innerHTML = `
-      <div class="relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
+      <div class="${subLineClass} relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
         <img src="${escapeHtml(v.thumbnail || fallbackHq)}"
              data-fallback="${fallbackHq}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
+        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
+          <i data-lucide="${isQuickSaved ? 'check' : 'clock'}" class="w-3.5 h-3.5"></i>
+        </button>
         <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <div class="w-10 h-10 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
             <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
@@ -1991,10 +2016,82 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  let quickSavePlaylistId = 'WL';
+  let quickSavePlaylistTitle = '後で見る';
+  const quickSavedVideoIds = new Set();
+  try {
+    const savedQuickId = localStorage.getItem('tubeFolio_quick_save_playlist_id');
+    const savedQuickTitle = localStorage.getItem('tubeFolio_quick_save_playlist_title');
+    if (savedQuickId) quickSavePlaylistId = savedQuickId;
+    if (savedQuickTitle) quickSavePlaylistTitle = savedQuickTitle;
+  } catch (_) {}
+
+  const settingsQuickSavePlaylistSelect = document.getElementById('settingsQuickSavePlaylistSelect');
+
+  function populateQuickSavePlaylistSelect() {
+    if (!settingsQuickSavePlaylistSelect) return;
+    const ownList = Array.isArray(ytPlaylists)
+      ? ytPlaylists.filter(p => !p.isSaved && p.id !== 'LL' && p.id !== 'WL')
+      : [];
+    const options = [{ id: 'WL', title: '後で見る (デフォルト)' }];
+    for (const p of ownList) {
+      options.push({ id: p.id, title: p.title || p.id });
+    }
+    if (quickSavePlaylistId && !options.some(o => o.id === quickSavePlaylistId)) {
+      options.push({ id: quickSavePlaylistId, title: quickSavePlaylistTitle || quickSavePlaylistId });
+    }
+    settingsQuickSavePlaylistSelect.innerHTML = options
+      .map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.title)}</option>`)
+      .join('');
+    settingsQuickSavePlaylistSelect.value = quickSavePlaylistId || 'WL';
+  }
+
+  function updateQuickSaveButtonsUI(videoId = null) {
+    const selector = videoId
+      ? `[data-action="quick-save-playlist"][data-video-id="${CSS.escape(videoId)}"]`
+      : '[data-action="quick-save-playlist"]';
+    const titleText = `${quickSavePlaylistTitle || '後で見る'}に保存`;
+    document.querySelectorAll(selector).forEach((btn) => {
+      const vid = btn.getAttribute('data-video-id');
+      const saved = vid && quickSavedVideoIds.has(vid);
+      btn.setAttribute('title', titleText);
+      btn.className = `absolute bottom-2 left-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${saved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}`;
+      btn.innerHTML = `<i data-lucide="${saved ? 'check' : 'clock'}" class="w-3.5 h-3.5"></i>`;
+    });
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  if (settingsQuickSavePlaylistSelect) {
+    settingsQuickSavePlaylistSelect.addEventListener('change', (e) => {
+      const nextId = e.target.value || 'WL';
+      const selectedOpt = e.target.options[e.target.selectedIndex];
+      const nextTitle = nextId === 'WL' ? '後で見る' : ((selectedOpt && selectedOpt.textContent) || nextId);
+      quickSavePlaylistId = nextId;
+      quickSavePlaylistTitle = nextTitle;
+      quickSavedVideoIds.clear();
+      try {
+        localStorage.setItem('tubeFolio_quick_save_playlist_id', nextId);
+        localStorage.setItem('tubeFolio_quick_save_playlist_title', nextTitle);
+      } catch (_) {}
+      if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({
+          tubeFolio_quick_save_playlist_id: nextId,
+          tubeFolio_quick_save_playlist_title: nextTitle
+        }).catch(() => {});
+      }
+      updateQuickSaveButtonsUI();
+      showToast(`保存先を「${nextTitle}」に変更しました`);
+    });
+  }
+
   function openSettingsModal() {
     if (!settingsModal) return;
     applyPlaybackMode(currentPlaybackMode, false);
     applyGridColumns(currentVideoCols, currentShortsCols, false);
+    populateQuickSavePlaylistSelect();
+    if (!ytPlaylistsLoaded && !ytPlaylistsLoading) {
+      loadYouTubePlaylists(false);
+    }
     settingsModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
@@ -4756,20 +4853,55 @@ document.addEventListener('DOMContentLoaded', () => {
   let ytPlaylists = [];
   let ytPlaylistsLoaded = false;
   let ytPlaylistsLoading = false;
-  let isPlaylistLibraryCollapsed = false;
+  let ytPlaylistOrder = [];
   let isPlaylistPageActive = false;
   let selectedPlaylistId = null;
   let selectedPlaylistTitle = '';
   let playlistVideos = [];
 
-  // 起動時にキャッシュ済みチャンネル一覧を読み込み、ホームのフォルダ名表示に反映する
+  function applyPlaylistOrder(playlists) {
+    if (!Array.isArray(playlists) || ytPlaylistOrder.length === 0) return playlists;
+    const orderMap = new Map(ytPlaylistOrder.map((id, idx) => [id, idx]));
+    return [...playlists].sort((a, b) => {
+      const ia = orderMap.has(a.id) ? orderMap.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const ib = orderMap.has(b.id) ? orderMap.get(b.id) : Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    });
+  }
+
+  function savePlaylistOrder() {
+    ytPlaylistOrder = ytPlaylists.map(p => p.id);
+    if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_playlist_order: ytPlaylistOrder });
+    }
+  }
+
+  // 起動時にキャッシュ済みチャンネル一覧・再生リスト順・クイック保存先を読み込む
   if (isExtensionEnv && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['tubeFolio_subscribed_channels'], (res) => {
+    chrome.storage.local.get([
+      'tubeFolio_subscribed_channels',
+      'tubeFolio_playlist_order',
+      'tubeFolio_quick_save_playlist_id',
+      'tubeFolio_quick_save_playlist_title'
+    ], (res) => {
       if (res && Array.isArray(res.tubeFolio_subscribed_channels) && res.tubeFolio_subscribed_channels.length > 0) {
         if (!Array.isArray(subscribedChannels) || subscribedChannels.length === 0) {
           subscribedChannels = res.tubeFolio_subscribed_channels;
           if (typeof renderAllViews === 'function') renderAllViews();
         }
+      }
+      if (res && Array.isArray(res.tubeFolio_playlist_order)) {
+        ytPlaylistOrder = res.tubeFolio_playlist_order;
+        if (ytPlaylists.length > 0) {
+          ytPlaylists = applyPlaylistOrder(ytPlaylists);
+          renderPlaylistNavDropdown();
+        }
+      }
+      if (res && res.tubeFolio_quick_save_playlist_id) {
+        quickSavePlaylistId = res.tubeFolio_quick_save_playlist_id;
+        quickSavePlaylistTitle = res.tubeFolio_quick_save_playlist_title || quickSavePlaylistId;
+        populateQuickSavePlaylistSelect();
+        updateQuickSaveButtonsUI();
       }
     });
   }
@@ -4788,26 +4920,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const ownList = ytPlaylists.filter(p => !p.isSaved);
     const savedList = ytPlaylists.filter(p => p.isSaved);
 
-    const rowHtml = (p, indent = false) => {
+    const rowHtml = (p) => {
       const active = isPlaylistPageActive && selectedPlaylistId === p.id;
-      return `<button type="button" data-playlist-id="${escapeHtml(p.id)}" data-playlist-title="${escapeHtml(p.title)}" class="w-full flex items-center gap-2 ${indent ? 'pl-6 pr-2.5' : 'px-2.5'} py-1.5 rounded-xl text-xs hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer ${active ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium' : ''}">
+      return `<button type="button" draggable="true" data-playlist-id="${escapeHtml(p.id)}" data-playlist-title="${escapeHtml(p.title)}" class="group w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer ${active ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium' : ''}">
+        <i data-lucide="grip-vertical" class="w-3 h-3 flex-shrink-0 text-stone-400/70 opacity-0 group-hover:opacity-100 cursor-grab transition-opacity"></i>
         <i data-lucide="list-video" class="w-3.5 h-3.5 flex-shrink-0 text-lenval-muted dark:text-stone-400"></i>
         <span class="flex-1 text-left truncate">${escapeHtml(p.title)}</span>
         ${p.videoCountText ? `<span class="text-[10px] text-lenval-muted dark:text-stone-500 font-mono flex-shrink-0">${escapeHtml(p.videoCountText)}</span>` : ''}
       </button>`;
     };
 
-    let html = ownList.map(p => rowHtml(p, false)).join('');
+    let html = ownList.map(p => rowHtml(p)).join('');
     if (savedList.length > 0) {
+      const libActive = isPlaylistPageActive && selectedPlaylistId === '__library__';
       html += `
         <div class="pt-1 mt-1 border-t border-stone-100 dark:border-stone-800">
-          <button type="button" data-playlist-lib-toggle="1" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer">
-            <i data-lucide="${isPlaylistLibraryCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5 text-lenval-muted flex-shrink-0"></i>
+          <button type="button" data-playlist-library="1" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer ${libActive ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400' : ''}">
             <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-500 flex-shrink-0"></i>
             <span class="flex-1 text-left truncate">ライブラリ</span>
             <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${savedList.length}</span>
           </button>
-          ${isPlaylistLibraryCollapsed ? '' : `<div class="space-y-0.5 mt-0.5">${savedList.map(p => rowHtml(p, true)).join('')}</div>`}
         </div>
       `;
     }
@@ -4822,12 +4954,16 @@ document.addEventListener('DOMContentLoaded', () => {
     chrome.runtime.sendMessage({ action: 'FETCH_YOUTUBE_PLAYLISTS', force }, (res) => {
       ytPlaylistsLoading = false;
       if (res && res.success && Array.isArray(res.playlists)) {
-        ytPlaylists = res.playlists;
+        ytPlaylists = applyPlaylistOrder(res.playlists);
         ytPlaylistsLoaded = true;
       } else if (res && res.error) {
         showToast(res.error);
       }
       renderPlaylistNavDropdown();
+      populateQuickSavePlaylistSelect();
+      if (isPlaylistPageActive && selectedPlaylistId === '__library__') {
+        renderPlaylistLibraryGrid();
+      }
     });
   }
 
@@ -4883,11 +5019,121 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
+  function renderPlaylistLibraryGrid() {
+    const grid = document.getElementById('playlistVideoGrid');
+    const countEl = document.getElementById('playlistVideoCount');
+    const statusEl = document.getElementById('playlistStatus');
+    const savedList = ytPlaylists.filter(p => p.isSaved);
+    if (countEl) countEl.textContent = `${savedList.length} 件の再生リスト`;
+    if (!grid) return;
+    grid.innerHTML = '';
+    if (savedList.length === 0) {
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = 'ライブラリに保存された再生リストはありません。';
+      }
+      return;
+    }
+    if (statusEl) statusEl.classList.add('hidden');
+    const colsClass = typeof getVideoGridColsClass === 'function' ? getVideoGridColsClass() : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+    const wrap = document.createElement('div');
+    wrap.className = `grid ${colsClass} gap-4`;
+    savedList.forEach((p) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.draggable = true;
+      card.setAttribute('data-lib-playlist-id', p.id);
+      card.className = 'group flex flex-col gap-2.5 text-left cursor-pointer';
+      const thumbHtml = p.thumbnail
+        ? `<img src="${escapeHtml(p.thumbnail)}" alt="${escapeHtml(p.title)}" class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">`
+        : `<div class="w-full h-full flex items-center justify-center bg-stone-800 text-amber-500"><i data-lucide="list-video" class="w-8 h-8"></i></div>`;
+      const countBadge = p.videoCountText
+        ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-medium font-mono text-white leading-tight">${escapeHtml(p.videoCountText)}</span>`
+        : '';
+      card.innerHTML = `
+        <div class="relative aspect-video w-full rounded-xl overflow-hidden bg-stone-900 border border-lenval-border/60 dark:border-stone-800">
+          ${thumbHtml}
+          ${countBadge}
+        </div>
+        <div class="min-w-0 px-0.5">
+          <div class="text-sm font-medium line-clamp-2 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">${escapeHtml(p.title)}</div>
+          ${p.ownerText ? `<div class="text-xs text-lenval-muted dark:text-stone-400 truncate mt-0.5">${escapeHtml(p.ownerText)}</div>` : ''}
+        </div>
+      `;
+      card.addEventListener('click', () => openPlaylistPage(p.id, p.title));
+      wrap.appendChild(card);
+    });
+
+    // ライブラリ内カードのドラッグ＆ドロップ並び替え
+    let draggingLibId = null;
+    wrap.addEventListener('dragstart', (e) => {
+      const card = e.target.closest('[data-lib-playlist-id]');
+      if (!card) return;
+      draggingLibId = card.getAttribute('data-lib-playlist-id');
+      card.classList.add('opacity-50');
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    wrap.addEventListener('dragover', (e) => {
+      if (!draggingLibId) return;
+      const card = e.target.closest('[data-lib-playlist-id]');
+      if (!card || card.getAttribute('data-lib-playlist-id') === draggingLibId) return;
+      e.preventDefault();
+      wrap.querySelectorAll('[data-lib-playlist-id]').forEach(el => el.classList.remove('ring-2', 'ring-blue-500'));
+      card.classList.add('ring-2', 'ring-blue-500');
+    });
+    wrap.addEventListener('drop', (e) => {
+      if (!draggingLibId) return;
+      const target = e.target.closest('[data-lib-playlist-id]');
+      if (!target) return;
+      e.preventDefault();
+      const targetId = target.getAttribute('data-lib-playlist-id');
+      if (targetId && targetId !== draggingLibId) {
+        const fromIdx = ytPlaylists.findIndex(p => p.id === draggingLibId);
+        const toIdx = ytPlaylists.findIndex(p => p.id === targetId);
+        if (fromIdx !== -1 && toIdx !== -1) {
+          const [moved] = ytPlaylists.splice(fromIdx, 1);
+          ytPlaylists.splice(toIdx, 0, moved);
+          savePlaylistOrder();
+          renderPlaylistLibraryGrid();
+        }
+      }
+    });
+    wrap.addEventListener('dragend', () => {
+      draggingLibId = null;
+      wrap.querySelectorAll('[data-lib-playlist-id]').forEach(el => el.classList.remove('opacity-50', 'ring-2', 'ring-blue-500'));
+    });
+
+    grid.appendChild(wrap);
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function openPlaylistLibraryPage() {
+    selectedPlaylistId = '__library__';
+    selectedPlaylistTitle = 'ライブラリ';
+    showPlaylistPage(true);
+    navLinks.forEach(l => {
+      const isPl = l.getAttribute('data-nav-type') === 'playlist';
+      l.classList.toggle('font-bold', isPl);
+      l.classList.toggle('text-black', isPl);
+      l.classList.toggle('dark:text-white', isPl);
+      l.classList.toggle('text-lenval-dark/90', !isPl);
+      l.classList.toggle('dark:text-stone-200', !isPl);
+    });
+    const nameEl = document.getElementById('playlistDetailName');
+    if (nameEl) nameEl.textContent = 'ライブラリ';
+    const playAllBtn = document.getElementById('playlistPlayAllBtn');
+    if (playAllBtn) playAllBtn.classList.add('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderPlaylistLibraryGrid();
+  }
+
   function openPlaylistPage(playlistId, title) {
     if (!playlistId) return;
     selectedPlaylistId = playlistId;
     selectedPlaylistTitle = title || '再生リスト';
     showPlaylistPage(true);
+    const playAllBtn = document.getElementById('playlistPlayAllBtn');
+    if (playAllBtn) playAllBtn.classList.remove('hidden');
     navLinks.forEach(l => {
       const isPl = l.getAttribute('data-nav-type') === 'playlist';
       l.classList.toggle('font-bold', isPl);
@@ -4930,12 +5176,62 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (playlistNavList) {
+    let draggingPlaylistId = null;
+
+    playlistNavList.addEventListener('dragstart', (e) => {
+      const item = e.target.closest('[data-playlist-id]');
+      if (!item) return;
+      draggingPlaylistId = item.getAttribute('data-playlist-id');
+      item.classList.add('opacity-50');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggingPlaylistId);
+      }
+    });
+
+    playlistNavList.addEventListener('dragover', (e) => {
+      if (!draggingPlaylistId) return;
+      const item = e.target.closest('[data-playlist-id]');
+      if (!item || item.getAttribute('data-playlist-id') === draggingPlaylistId) return;
+      e.preventDefault();
+      playlistNavList.querySelectorAll('[data-playlist-id]').forEach(el => {
+        el.classList.remove('border-t-2', 'border-blue-500');
+      });
+      item.classList.add('border-t-2', 'border-blue-500');
+    });
+
+    playlistNavList.addEventListener('drop', (e) => {
+      if (!draggingPlaylistId) return;
+      const target = e.target.closest('[data-playlist-id]');
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const targetId = target.getAttribute('data-playlist-id');
+      if (targetId && targetId !== draggingPlaylistId) {
+        const fromIdx = ytPlaylists.findIndex(p => p.id === draggingPlaylistId);
+        const toIdx = ytPlaylists.findIndex(p => p.id === targetId);
+        if (fromIdx !== -1 && toIdx !== -1) {
+          const [moved] = ytPlaylists.splice(fromIdx, 1);
+          ytPlaylists.splice(toIdx, 0, moved);
+          savePlaylistOrder();
+          renderPlaylistNavDropdown();
+        }
+      }
+    });
+
+    playlistNavList.addEventListener('dragend', () => {
+      draggingPlaylistId = null;
+      playlistNavList.querySelectorAll('[data-playlist-id]').forEach(el => {
+        el.classList.remove('opacity-50', 'border-t-2', 'border-blue-500');
+      });
+    });
+
     playlistNavList.addEventListener('click', (e) => {
       e.stopPropagation();
-      const libToggle = e.target.closest('[data-playlist-lib-toggle]');
-      if (libToggle) {
-        isPlaylistLibraryCollapsed = !isPlaylistLibraryCollapsed;
-        renderPlaylistNavDropdown();
+      const libBtn = e.target.closest('[data-playlist-library]');
+      if (libBtn) {
+        togglePlaylistNavDropdown(false);
+        openPlaylistLibraryPage();
         return;
       }
       const item = e.target.closest('[data-playlist-id]');
@@ -4951,7 +5247,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const playlistRefreshBtn = document.getElementById('playlistRefreshBtn');
   if (playlistRefreshBtn) {
     playlistRefreshBtn.addEventListener('click', () => {
-      if (selectedPlaylistId) openPlaylistPage(selectedPlaylistId, selectedPlaylistTitle);
+      if (selectedPlaylistId === '__library__') {
+        loadYouTubePlaylists(true);
+      } else if (selectedPlaylistId) {
+        openPlaylistPage(selectedPlaylistId, selectedPlaylistTitle);
+      }
     });
   }
 
@@ -5030,6 +5330,41 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.addEventListener('click', (e) => {
+    const quickSaveBtn = e.target.closest('[data-action="quick-save-playlist"]');
+    if (quickSaveBtn) {
+      e.stopPropagation();
+      const vid = quickSaveBtn.getAttribute('data-video-id');
+      if (!vid) return;
+      if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
+        showToast('Chrome拡張機能環境でのみ保存できます');
+        return;
+      }
+      const alreadySaved = quickSavedVideoIds.has(vid);
+      const nextAdd = !alreadySaved;
+      const targetPid = quickSavePlaylistId || 'WL';
+      const targetTitle = quickSavePlaylistTitle || '後で見る';
+      quickSaveBtn.disabled = true;
+      chrome.runtime.sendMessage({
+        action: 'TOGGLE_VIDEO_IN_PLAYLIST',
+        playlistId: targetPid,
+        videoId: vid,
+        add: nextAdd
+      }, (res) => {
+        quickSaveBtn.disabled = false;
+        if (res && res.success) {
+          if (nextAdd) {
+            quickSavedVideoIds.add(vid);
+          } else {
+            quickSavedVideoIds.delete(vid);
+          }
+          updateQuickSaveButtonsUI(vid);
+          showToast(nextAdd ? `「${targetTitle}」に保存しました` : `「${targetTitle}」から削除しました`);
+        } else {
+          showToast((res && res.error) || '再生リストの更新に失敗しました');
+        }
+      });
+      return;
+    }
     const plBtn = e.target.closest('[data-action="playlist-menu"]');
     if (plBtn) {
       e.stopPropagation();

@@ -1724,7 +1724,9 @@ async function fetchYouTubePlaylists(force = false) {
               }
             }
           }
-          const thumbs = vm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+          const thumbs = vm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources
+            || vm.contentImage?.thumbnailViewModel?.image?.sources
+            || [];
           const isSaved = hasCreatorLink && id !== 'WL' && id !== 'LL';
           playlists.push({
             id,
