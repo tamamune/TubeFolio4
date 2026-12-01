@@ -1077,6 +1077,46 @@ async function syncYouTubeSessionInternal() {
       }
     }
 
+    if (hasLoginCookie && (!userName || !userEmail || !userAvatar)) {
+      try {
+        const accJson = await callInnertubePost('account/account_menu', {});
+        const pickAccText = (obj) => {
+          if (!obj) return '';
+          if (typeof obj === 'string') return obj.trim();
+          if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+          if (Array.isArray(obj.runs)) return obj.runs.map(r => r.text || '').join('').trim();
+          return '';
+        };
+        const findHeader = (node) => {
+          if (!node || typeof node !== 'object') return null;
+          if (node.activeAccountHeaderRenderer) return node.activeAccountHeaderRenderer;
+          if (Array.isArray(node)) {
+            for (const item of node) {
+              const found = findHeader(item);
+              if (found) return found;
+            }
+          } else {
+            for (const k of Object.keys(node)) {
+              const found = findHeader(node[k]);
+              if (found) return found;
+            }
+          }
+          return null;
+        };
+        const hdr = findHeader(accJson);
+        if (hdr) {
+          if (!userName) userName = pickAccText(hdr.accountName);
+          if (!userEmail) userEmail = pickAccText(hdr.email) || pickAccText(hdr.channelHandle);
+          const thumbs = hdr.accountPhoto?.thumbnails || [];
+          if (thumbs.length && thumbs[thumbs.length - 1].url) {
+            userAvatar = thumbs[thumbs.length - 1].url;
+          }
+        }
+      } catch (accErr) {
+        console.warn('アカウント情報取得エラー:', accErr);
+      }
+    }
+
     const finalName = userName || (hasLoginCookie ? 'YouTube連携ユーザー' : null);
     const finalEmail = userEmail || (hasLoginCookie ? 'Vivaldiブラウザ同期中' : null);
 
@@ -1383,6 +1423,554 @@ async function fetchChannelVideos(channelId, channelTitle) {
   return out;
 }
 
+// 相対日時文字列や絶対日付文字列を推定タイムスタンプ（ms）に変換
+function parsePublishedTextToTimestamp(publishedText, nowMs = Date.now()) {
+  if (!publishedText || typeof publishedText !== 'string') return null;
+  const txt = publishedText.trim();
+  if (!txt) return null;
+  if (/(?:ライブ|LIVE|配信中|視聴中|watching)/i.test(txt) && !/(?:前|ago)/i.test(txt)) {
+    return nowMs;
+  }
+  const secM = txt.match(/(\d+)\s*(?:秒前|seconds?\s*ago)/i);
+  if (secM) return nowMs - parseInt(secM[1], 10) * 1000;
+  const minM = txt.match(/(\d+)\s*(?:分前|minutes?\s*ago)/i);
+  if (minM) return nowMs - parseInt(minM[1], 10) * 60000;
+  const hrM = txt.match(/(\d+)\s*(?:時間前|hours?\s*ago)/i);
+  if (hrM) return nowMs - parseInt(hrM[1], 10) * 3600000;
+  const dayM = txt.match(/(\d+)\s*(?:日前|days?\s*ago)/i);
+  if (dayM) return nowMs - parseInt(dayM[1], 10) * 86400000;
+  const wkM = txt.match(/(\d+)\s*(?:週間前|weeks?\s*ago)/i);
+  if (wkM) return nowMs - parseInt(wkM[1], 10) * 604800000;
+  const moM = txt.match(/(\d+)\s*(?:か月前|ヶ月前|カ月前|months?\s*ago)/i);
+  if (moM) return nowMs - parseInt(moM[1], 10) * 2592000000;
+  const yrM = txt.match(/(\d+)\s*(?:年前|years?\s*ago)/i);
+  if (yrM) return nowMs - parseInt(yrM[1], 10) * 31536000000;
+
+  const absM = txt.match(/(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})/);
+  if (absM) {
+    const t = Date.UTC(parseInt(absM[1], 10), parseInt(absM[2], 10) - 1, parseInt(absM[3], 10));
+    if (!isNaN(t)) return t;
+  }
+  return null;
+}
+
+// YouTube RSSフィードから動画IDごとの正確な公開日時（ms）を取得
+async function fetchChannelRssPublishedMap(channelId) {
+  const map = new Map();
+  if (!channelId || !channelId.startsWith('UC')) return map;
+  try {
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`, {
+      cache: 'no-store'
+    });
+    if (!res.ok) return map;
+    const xml = await res.text();
+    const entryRe = /<entry>([\s\S]*?)<\/entry>/g;
+    let m;
+    while ((m = entryRe.exec(xml)) !== null) {
+      const block = m[1];
+      const idM = block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+      const pubM = block.match(/<published>([^<]+)<\/published>/);
+      if (idM && pubM) {
+        const ts = Date.parse(pubM[1].trim());
+        if (!isNaN(ts)) map.set(idM[1].trim(), ts);
+      }
+    }
+  } catch (e) {}
+  return map;
+}
+
+// browse JSONからチャンネル説明欄を抽出
+function extractChannelDescriptionFromBrowse(browseJson) {
+  if (!browseJson || typeof browseJson !== 'object') return '';
+  const d1 = browseJson?.metadata?.channelMetadataRenderer?.description;
+  if (typeof d1 === 'string' && d1.trim()) return d1.trim();
+  const d2 = browseJson?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel?.description?.descriptionPreviewViewModel?.description?.content;
+  if (typeof d2 === 'string' && d2.trim()) return d2.trim();
+  const d3 = browseJson?.microformat?.microformatDataRenderer?.description;
+  if (typeof d3 === 'string' && d3.trim()) return d3.trim();
+  return '';
+}
+
+// browse JSONから動画・ショート・LIVEタブのparamsを抽出
+function extractChannelTabParams(browseJson) {
+  const result = {
+    video: 'EgZ2aWRlb3PyBgQKAjoA',
+    short: 'EgZzaG9ydHPyBgUKA5oBAA==',
+    live: 'EgdzdHJlYW1z8gYECgJ6AA=='
+  };
+  const tabs = browseJson?.contents?.twoColumnBrowseResultsRenderer?.tabs;
+  if (!Array.isArray(tabs)) return result;
+  for (const t of tabs) {
+    const tr = t && t.tabRenderer;
+    if (!tr) continue;
+    const p = tr?.endpoint?.browseEndpoint?.params;
+    if (!p) continue;
+    const title = String(tr.title || '').toLowerCase();
+    const url = String(tr?.endpoint?.commandMetadata?.webCommandMetadata?.url || '').toLowerCase();
+    if (url.endsWith('/videos') || title === 'videos' || title === '動画') {
+      result.video = p;
+    } else if (url.endsWith('/shorts') || title === 'shorts' || title === 'ショート') {
+      result.short = p;
+    } else if (url.endsWith('/streams') || title === 'live' || title === 'ライブ') {
+      result.live = p;
+    }
+  }
+  return result;
+}
+
+// Innertube browse APIを直接叩いて生JSONを取得
+async function fetchRawChannelBrowse(channelId, params) {
+  try {
+    const stored = await chrome.storage.local.get(['tubeFolio_yt_innertube']).catch(() => ({}));
+    let cfg = (stored && stored.tubeFolio_yt_innertube) || {};
+    if (!cfg.apiKey) {
+      const res = await fetch('https://www.youtube.com/', {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
+      }).catch(() => null);
+      if (res && res.ok) {
+        const html = await res.text();
+        cfg = extractInnertubeConfigFromHtml(html);
+        if (cfg.apiKey) {
+          await chrome.storage.local.set({ tubeFolio_yt_innertube: cfg }).catch(() => {});
+        }
+      }
+    }
+    if (!cfg.apiKey) return null;
+    const authHeader = await buildSapisidAuthHeaderFromCookies();
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Origin': 'https://www.youtube.com',
+      'X-Goog-AuthUser': String(cfg.sessionIndex || '0'),
+      'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8'
+    };
+    if (cfg.visitorData) headers['X-Goog-Visitor-Id'] = cfg.visitorData;
+    if (authHeader) headers['Authorization'] = authHeader;
+    const bodyPayload = {
+      context: {
+        client: {
+          clientName: 'WEB',
+          clientVersion: cfg.clientVersion || '2.20261128.00.00',
+          hl: 'ja',
+          gl: 'JP'
+        }
+      },
+      browseId: channelId
+    };
+    if (params) bodyPayload.params = params;
+    const browseRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${cfg.apiKey}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(bodyPayload)
+    }).catch(() => null);
+    if (!browseRes || !browseRes.ok) return null;
+    return await browseRes.json().catch(() => null);
+  } catch (e) {
+    return null;
+  }
+}
+
+// YouTube ページ HTML から ytInitialData と Innertube 設定を抽出する共通ヘルパー
+async function fetchYouTubePageInitialData(url) {
+  const res = await fetch(url, {
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
+  });
+  if (!res.ok) throw new Error(`YouTube ページ取得エラー (${res.status})`);
+  const html = await res.text();
+  const cfg = extractInnertubeConfigFromHtml(html);
+  if (cfg && cfg.apiKey) {
+    await chrome.storage.local.set({ tubeFolio_yt_innertube: cfg }).catch(() => {});
+  }
+  const marker = 'var ytInitialData = ';
+  const pos = html.indexOf(marker);
+  if (pos === -1) throw new Error('YouTube データの解析に失敗しました（ログイン状態を確認してください）');
+  const end = html.indexOf(';</script>', pos);
+  if (end === -1) throw new Error('YouTube データの終端が見つかりませんでした');
+  const data = JSON.parse(html.substring(pos + marker.length, end));
+  return { data, cfg };
+}
+
+// Innertube POST 共通ヘルパー
+async function callInnertubePost(endpointPath, payload = {}) {
+  const stored = await chrome.storage.local.get(['tubeFolio_yt_innertube']).catch(() => ({}));
+  let cfg = (stored && stored.tubeFolio_yt_innertube) || {};
+  const refreshCfg = async () => {
+    const res = await fetch('https://www.youtube.com/', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' }
+    }).catch(() => null);
+    if (res && res.ok) {
+      const html = await res.text();
+      const next = extractInnertubeConfigFromHtml(html);
+      if (next && next.apiKey) {
+        cfg = next;
+        await chrome.storage.local.set({ tubeFolio_yt_innertube: cfg }).catch(() => {});
+      }
+    }
+  };
+  if (!cfg.apiKey) await refreshCfg();
+  if (!cfg.apiKey) throw new Error('YouTube Innertube API キーを取得できませんでした');
+
+  const doPost = async () => {
+    const authHeader = await buildSapisidAuthHeaderFromCookies();
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Origin': 'https://www.youtube.com',
+      'X-Goog-AuthUser': String(cfg.sessionIndex || '0'),
+      'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8'
+    };
+    if (cfg.visitorData) headers['X-Goog-Visitor-Id'] = cfg.visitorData;
+    if (authHeader) headers['Authorization'] = authHeader;
+
+    const clientCtx = {
+      clientName: 'WEB',
+      clientVersion: cfg.clientVersion || '2.20261128.00.00',
+      hl: 'ja',
+      gl: 'JP'
+    };
+    if (cfg.visitorData) clientCtx.visitorData = cfg.visitorData;
+
+    const bodyPayload = {
+      context: { client: clientCtx },
+      ...payload
+    };
+    return await fetch(`https://www.youtube.com/youtubei/v1/${endpointPath}?key=${cfg.apiKey}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(bodyPayload)
+    });
+  };
+
+  let r = await doPost();
+  if (r.status === 400 || r.status === 401 || r.status === 403) {
+    await refreshCfg();
+    r = await doPost();
+  }
+  if (!r.ok) throw new Error(`YouTube API エラー (${r.status})`);
+  return await r.json();
+}
+
+// YouTube の登録済み・保存済み再生リスト一覧を取得
+async function fetchYouTubePlaylists(force = false) {
+  const store = await chrome.storage.local.get(['tubeFolio_yt_playlists_cache']).catch(() => ({}));
+  const cached = store && store.tubeFolio_yt_playlists_cache;
+  if (!force && cached && Array.isArray(cached.playlists) && cached.fetchedAt && (Date.now() - cached.fetchedAt < 5 * 60 * 1000)) {
+    return cached.playlists;
+  }
+
+  const { data: initialData } = await fetchYouTubePageInitialData('https://www.youtube.com/feed/playlists');
+  const playlists = [];
+  const seen = new Set();
+
+  const pickText = (obj) => {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj.trim();
+    if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+    if (typeof obj.content === 'string') return obj.content.trim();
+    if (Array.isArray(obj.runs)) return obj.runs.map(r => r.text || '').join('').trim();
+    return '';
+  };
+
+  const collect = (root) => {
+    let nextToken = null;
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+
+      if (node.gridPlaylistRenderer) {
+        const r = node.gridPlaylistRenderer;
+        const id = r.playlistId;
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          const ownerText = pickText(r.shortBylineText) || pickText(r.ownerText) || '';
+          const isSaved = !!ownerText && id !== 'WL' && id !== 'LL';
+          const thumbs = r.thumbnail?.thumbnails || [];
+          playlists.push({
+            id,
+            title: pickText(r.title) || id,
+            thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : '',
+            videoCountText: pickText(r.videoCountText) || pickText(r.videoCountShortText) || '',
+            ownerText,
+            isSaved
+          });
+        }
+      }
+
+      if (node.lockupViewModel) {
+        const vm = node.lockupViewModel;
+        const id = vm.contentId;
+        if (id && (vm.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' || vm.contentType === 'LOCKUP_CONTENT_TYPE_PODCAST') && !seen.has(id)) {
+          seen.add(id);
+          const title = pickText(vm.metadata?.lockupMetadataViewModel?.title) || id;
+          const rows = vm.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+          let ownerText = '';
+          let videoCountText = '';
+          let hasCreatorLink = false;
+          for (const row of rows) {
+            for (const part of (row.metadataParts || [])) {
+              const t = pickText(part.text);
+              if (!t) continue;
+              if (part.text?.commandRuns?.some(cr => cr.onTap?.innertubeCommand?.browseEndpoint?.browseId?.startsWith('UC') || cr.onTap?.innertubeCommand?.commandMetadata?.webCommandMetadata?.url?.includes('/@'))) {
+                hasCreatorLink = true;
+                if (!ownerText) ownerText = t;
+              } else if (/本|videos?/i.test(t)) {
+                videoCountText = t;
+              }
+            }
+          }
+          const thumbs = vm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+          const isSaved = hasCreatorLink && id !== 'WL' && id !== 'LL';
+          playlists.push({
+            id,
+            title,
+            thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : '',
+            videoCountText,
+            ownerText,
+            isSaved
+          });
+        }
+      }
+
+      if (!nextToken && node.continuationItemRenderer) {
+        const tk = node.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+        if (tk) nextToken = tk;
+      }
+
+      for (const k of Object.keys(node)) walk(node[k]);
+    };
+    walk(root);
+    return nextToken;
+  };
+
+  let token = collect(initialData);
+  let pages = 0;
+  while (token && pages < 10) {
+    pages++;
+    try {
+      const moreJson = await callInnertubePost('browse', { continuation: token });
+      token = collect(moreJson);
+    } catch (e) {
+      break;
+    }
+  }
+
+  await chrome.storage.local.set({ tubeFolio_yt_playlists_cache: { fetchedAt: Date.now(), playlists } }).catch(() => {});
+  return playlists;
+}
+
+// 再生リスト内の動画一覧を取得
+async function fetchPlaylistVideos(playlistId) {
+  if (!playlistId) throw new Error('playlistId が必要です');
+  const cleanId = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
+  const { data: json } = await fetchYouTubePageInitialData(`https://www.youtube.com/playlist?list=${encodeURIComponent(cleanId)}`);
+
+  const pickText = (obj) => {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj.trim();
+    if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+    if (Array.isArray(obj.runs)) return obj.runs.map(r => r.text || '').join('').trim();
+    return '';
+  };
+
+  let title = pickText(json?.header?.playlistHeaderRenderer?.title)
+    || pickText(json?.metadata?.playlistMetadataRenderer?.title)
+    || '';
+
+  const videos = [];
+  const seen = new Set();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node.playlistVideoRenderer) {
+      const r = node.playlistVideoRenderer;
+      const id = r.videoId;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        const thumbs = r.thumbnail?.thumbnails || [];
+        const chRun = Array.isArray(r.shortBylineText?.runs) ? r.shortBylineText.runs[0] : null;
+        const infoRuns = Array.isArray(r.videoInfo?.runs) ? r.videoInfo.runs : [];
+        const viewsText = infoRuns[0]?.text || '';
+        const publishedText = infoRuns[2]?.text || '';
+        videos.push({
+          id,
+          title: pickText(r.title) || id,
+          channel: chRun?.text || pickText(r.shortBylineText) || 'YouTube',
+          channelId: chRun?.navigationEndpoint?.browseEndpoint?.browseId || '',
+          thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+          duration: pickText(r.lengthText) || '',
+          viewsText,
+          publishedText,
+          isShort: false
+        });
+      }
+    }
+    for (const k of Object.keys(node)) walk(node[k]);
+  };
+  walk(json);
+
+  if (videos.length === 0) {
+    const fallback = extractVideosFromYtData(json, 100, 'playlist');
+    return { title, videos: fallback };
+  }
+  return { title, videos };
+}
+
+// 動画がどの再生リストに含まれているか取得
+async function getVideoPlaylistStatus(videoId) {
+  if (!videoId) throw new Error('videoId が必要です');
+  const json = await callInnertubePost('playlist/get_add_to_playlist', { videoIds: [videoId] });
+  const options = [];
+  const seen = new Set();
+  const pickText = (obj) => {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj.trim();
+    if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+    if (Array.isArray(obj.runs)) return obj.runs.map(r => r.text || '').join('').trim();
+    return '';
+  };
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (node.playlistAddToOptionRenderer) {
+      const r = node.playlistAddToOptionRenderer;
+      const id = r.playlistId;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        options.push({
+          id,
+          title: pickText(r.title) || id,
+          contains: r.containsSelectedVideos === 'ALL'
+        });
+      }
+    }
+    for (const k of Object.keys(node)) walk(node[k]);
+  };
+  walk(json);
+  return options;
+}
+
+// 再生リストへ動画を追加・削除
+async function toggleVideoInPlaylist(playlistId, videoId, add) {
+  if (!playlistId || !videoId) throw new Error('playlistId と videoId が必要です');
+  const actions = add
+    ? [{ addedVideoId: videoId, action: 'ACTION_ADD_VIDEO' }]
+    : [{ removedVideoId: videoId, action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID' }];
+  const res = await callInnertubePost('browse/edit_playlist', { playlistId, actions });
+  return { success: !!(res && res.status === 'STATUS_SUCCEEDED'), status: res?.status || '' };
+}
+
+// チャンネルの説明欄・カテゴリ別最新日時・直近動画一覧を取得してキャッシュ
+async function fetchChannelInsights(channelId, channelTitle, force = false) {
+  if (!channelId) throw new Error('channelId が必要です');
+  const store = await chrome.storage.local.get(['tubeFolio_channel_insights']).catch(() => ({}));
+  const allInsights = (store && store.tubeFolio_channel_insights && typeof store.tubeFolio_channel_insights === 'object')
+    ? store.tubeFolio_channel_insights
+    : {};
+  const existing = allInsights[channelId];
+  const SIX_HOURS = 6 * 60 * 60 * 1000;
+  if (!force && existing && existing.fetchedAt && (Date.now() - existing.fetchedAt < SIX_HOURS)) {
+    return existing;
+  }
+
+  const nowMs = Date.now();
+  const [homeJson, rssMap] = await Promise.all([
+    fetchRawChannelBrowse(channelId, null),
+    fetchChannelRssPublishedMap(channelId)
+  ]);
+
+  const description = extractChannelDescriptionFromBrowse(homeJson);
+  const tabParams = extractChannelTabParams(homeJson);
+  const featuredRaw = homeJson ? extractVideosFromYtData(homeJson, 12, 'featured') : [];
+
+  const [videoJson, shortJson, liveJson] = await Promise.all([
+    fetchRawChannelBrowse(channelId, tabParams.video),
+    fetchRawChannelBrowse(channelId, tabParams.short),
+    fetchRawChannelBrowse(channelId, tabParams.live)
+  ]);
+
+  const formatItems = (rawList, type) => {
+    const seen = new Set();
+    const out = [];
+    for (const v of (rawList || [])) {
+      if (!v || !v.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      const rssTs = rssMap.get(v.id) || null;
+      const parsedTs = parsePublishedTextToTimestamp(v.publishedText, nowMs);
+      const ts = rssTs || parsedTs || null;
+      out.push({
+        id: v.id,
+        title: v.title || '',
+        thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+        publishedText: v.publishedText || '',
+        timestamp: ts,
+        isShort: type === 'short' || !!v.isShort,
+        isLive: type === 'live' || !!v.isLive
+      });
+      if (out.length >= 10) break;
+    }
+    return out;
+  };
+
+  const videoItems = formatItems(videoJson ? extractVideosFromYtData(videoJson, 12, 'video') : [], 'video');
+  const shortItems = formatItems(shortJson ? extractVideosFromYtData(shortJson, 12, 'short') : [], 'short');
+  const liveItems = formatItems(liveJson ? extractVideosFromYtData(liveJson, 12, 'live') : [], 'live');
+  const featuredItems = formatItems(featuredRaw, 'featured');
+
+  const pickLatest = (items) => {
+    if (!items || items.length === 0) return null;
+    let best = null;
+    for (const it of items) {
+      if (it.timestamp) {
+        if (!best || !best.timestamp || it.timestamp > best.timestamp) {
+          best = { timestamp: it.timestamp, publishedText: it.publishedText || '' };
+        }
+      } else if (!best) {
+        best = { timestamp: null, publishedText: it.publishedText || '' };
+      }
+    }
+    return best;
+  };
+
+  const latestVideo = pickLatest(videoItems);
+  const latestShort = pickLatest(shortItems);
+  const latestLive = pickLatest(liveItems);
+  const candidates = [latestVideo, latestShort, latestLive].filter(x => x && x.timestamp);
+  let latestOverall = null;
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.timestamp - a.timestamp);
+    latestOverall = candidates[0];
+  }
+
+  const insight = {
+    channelId,
+    channelTitle: channelTitle || '',
+    fetchedAt: nowMs,
+    description,
+    latest: {
+      video: latestVideo,
+      short: latestShort,
+      live: latestLive,
+      overall: latestOverall
+    },
+    items: {
+      video: videoItems,
+      short: shortItems,
+      live: liveItems,
+      featured: featuredItems
+    }
+  };
+
+  allInsights[channelId] = insight;
+  await chrome.storage.local.set({ tubeFolio_channel_insights: allInsights }).catch(() => {});
+  return insight;
+}
+
 // UI (app.js) からのメッセージリスナー
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'SYNC_YOUTUBE_SESSION') {
@@ -1467,6 +2055,48 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ success: false, videos: [], error: err.message });
     });
     return true;
+  } else if (request.action === 'FETCH_CHANNEL_INSIGHTS') {
+    fetchChannelInsights(request.channelId, request.channelTitle, !!request.force).then(insight => {
+      sendResponse({ success: true, insight });
+    }).catch(err => {
+      sendResponse({ success: false, insight: null, error: err.message });
+    });
+    return true;
+  } else if (request.action === 'GET_CHANNEL_INSIGHTS_CACHE') {
+    chrome.storage.local.get(['tubeFolio_channel_insights']).then(res => {
+      sendResponse({ success: true, insights: (res && res.tubeFolio_channel_insights) || {} });
+    }).catch(err => {
+      sendResponse({ success: false, insights: {}, error: err.message });
+    });
+    return true;
+  } else if (request.action === 'FETCH_YOUTUBE_PLAYLISTS') {
+    fetchYouTubePlaylists(!!request.force).then(playlists => {
+      sendResponse({ success: true, playlists });
+    }).catch(err => {
+      sendResponse({ success: false, playlists: [], error: err.message });
+    });
+    return true;
+  } else if (request.action === 'FETCH_PLAYLIST_VIDEOS') {
+    fetchPlaylistVideos(request.playlistId).then(data => {
+      sendResponse({ success: true, title: data.title, videos: data.videos });
+    }).catch(err => {
+      sendResponse({ success: false, videos: [], error: err.message });
+    });
+    return true;
+  } else if (request.action === 'GET_VIDEO_PLAYLIST_STATUS') {
+    getVideoPlaylistStatus(request.videoId).then(options => {
+      sendResponse({ success: true, options });
+    }).catch(err => {
+      sendResponse({ success: false, options: [], error: err.message });
+    });
+    return true;
+  } else if (request.action === 'TOGGLE_VIDEO_IN_PLAYLIST') {
+    toggleVideoInPlaylist(request.playlistId, request.videoId, !!request.add).then(res => {
+      sendResponse(res);
+    }).catch(err => {
+      sendResponse({ success: false, error: err.message });
+    });
+    return true;
   } else if (request.action === 'RELOAD_EXTENSION') {
     chrome.runtime.reload();
     return true;
@@ -1481,6 +2111,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   } else if (request.action === 'DRIVE_DISCONNECT') {
     disconnectGoogleDrive().then(res => sendResponse(res)).catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'DRIVE_INSPECT') {
+    inspectDriveSyncState({
+      localData: request.localData,
+      localUpdatedAt: request.localUpdatedAt,
+      interactive: request.interactive !== false
+    }).then(res => sendResponse(res)).catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   } else if (request.action === 'DRIVE_SYNC_NOW') {
     performDriveSync({
@@ -1822,6 +2459,82 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
   };
 }
 
+// ローカルと Google Drive の同期状態・タイムスタンプを比較して返す（書き込みは行わない）
+async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = true }) {
+  const storeRes = await chrome.storage.local.get([DRIVE_KEYS.AUTH, DRIVE_KEYS.META, DRIVE_KEYS.SNAPSHOT]).catch(() => ({}));
+  const auth = (storeRes && storeRes[DRIVE_KEYS.AUTH]) || {};
+  const meta = (storeRes && storeRes[DRIVE_KEYS.META]) || {};
+  const snapshot = (storeRes && storeRes[DRIVE_KEYS.SNAPSHOT]) || {};
+
+  if (!auth.connected && !interactive) {
+    return { success: false, skipped: true, reason: 'not_connected' };
+  }
+
+  const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
+  const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
+
+  try {
+    const token = await refreshDriveAccessToken(interactive);
+    const remoteFile = await driveFindSyncFile(token);
+    let remotePayload = null;
+    if (remoteFile) {
+      try {
+        remotePayload = await driveDownloadSyncFile(token, remoteFile.id);
+      } catch (e) {
+        remotePayload = null;
+      }
+    }
+
+    const remoteData = remotePayload && remotePayload.data ? normalizeSyncData(remotePayload.data) : null;
+    const remoteUpdatedAt = (remotePayload && remotePayload.updatedAt) || (remoteFile && remoteFile.modifiedTime) || null;
+    const remoteEmpty = !remoteData || isSyncDataEmpty(remoteData);
+    const localEmpty = isSyncDataEmpty(effectiveLocal);
+
+    const localTime = effectiveLocalUpdatedAt ? (Date.parse(effectiveLocalUpdatedAt) || 0) : 0;
+    const remoteTime = remoteUpdatedAt ? (Date.parse(remoteUpdatedAt) || 0) : 0;
+
+    let newerSide = 'equal';
+    if (remoteEmpty && localEmpty) {
+      newerSide = 'both_empty';
+    } else if (remoteEmpty) {
+      newerSide = 'local';
+    } else if (localEmpty) {
+      newerSide = 'remote';
+    } else if (remoteTime > localTime + 1000) {
+      newerSide = 'remote';
+    } else if (localTime > remoteTime + 1000) {
+      newerSide = 'local';
+    }
+
+    return {
+      success: true,
+      newerSide,
+      local: {
+        updatedAt: effectiveLocalUpdatedAt,
+        counts: {
+          folders: effectiveLocal.folders.length,
+          bookmarks: effectiveLocal.bookmarks.length,
+          customVideos: effectiveLocal.customVideos.length
+        }
+      },
+      remote: {
+        exists: !!remoteFile && !remoteEmpty,
+        updatedAt: remoteUpdatedAt,
+        counts: remoteData ? {
+          folders: remoteData.folders.length,
+          bookmarks: remoteData.bookmarks.length,
+          customVideos: remoteData.customVideos.length
+        } : { folders: 0, bookmarks: 0, customVideos: 0 }
+      }
+    };
+  } catch (err) {
+    await chrome.storage.local.set({
+      [DRIVE_KEYS.META]: { ...meta, lastError: err.message || '同期確認エラー' }
+    }).catch(() => {});
+    return { success: false, error: err.message || '同期確認エラー' };
+  }
+}
+
 async function connectGoogleDrive(localData, localUpdatedAt) {
   const token = await refreshDriveAccessToken(true);
   const email = await fetchGoogleUserEmail(token);
@@ -1830,13 +2543,13 @@ async function connectGoogleDrive(localData, localUpdatedAt) {
   await chrome.storage.local.set({
     [DRIVE_KEYS.AUTH]: { ...auth, email, connected: true }
   });
-  const syncRes = await performDriveSync({
-    mode: 'auto',
+  // 連携直後は自動で上書きせず、まずタイムスタンプと件数を比較して返す
+  const inspectRes = await inspectDriveSyncState({
     localData,
     localUpdatedAt,
     interactive: true
   });
-  return { ...syncRes, email };
+  return { ...inspectRes, email, inspected: true };
 }
 
 async function disconnectGoogleDrive() {
@@ -1860,7 +2573,7 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
   }
 
   const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
-  const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || new Date().toISOString();
+  const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
   const deviceId = await getOrCreateDeviceId();
 
   try {
@@ -1880,6 +2593,7 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     const remoteData = remotePayload && remotePayload.data ? normalizeSyncData(remotePayload.data) : null;
     const remoteUpdatedAt = (remotePayload && remotePayload.updatedAt) || (remoteFile && remoteFile.modifiedTime) || null;
     const nowIso = new Date().toISOString();
+    const pushUpdatedAt = effectiveLocalUpdatedAt || nowIso;
 
     let actionTaken = 'noop';
     let appliedData = null;
@@ -1887,15 +2601,15 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     if (mode === 'push') {
       const uploaded = await driveUploadSyncFile(token, fileId, {
         version: 1,
-        updatedAt: effectiveLocalUpdatedAt,
+        updatedAt: pushUpdatedAt,
         deviceId,
         data: effectiveLocal
       });
       fileId = uploaded.id || fileId;
       actionTaken = 'pushed';
       await chrome.storage.local.set({
-        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveLocalUpdatedAt, data: effectiveLocal },
-        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveLocalUpdatedAt, localUpdatedAt: effectiveLocalUpdatedAt, dirty: false, deviceId, lastError: '' }
+        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: effectiveLocal },
+        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: pushUpdatedAt, localUpdatedAt: pushUpdatedAt, dirty: false, deviceId, lastError: '' }
       });
     } else if (mode === 'pull') {
       if (!remoteData) {
@@ -1921,8 +2635,8 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
           actionTaken = 'pushed';
         }
         await chrome.storage.local.set({
-          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveLocalUpdatedAt, data: effectiveLocal },
-          [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveLocalUpdatedAt, localUpdatedAt: effectiveLocalUpdatedAt, dirty: false, deviceId, lastError: '' }
+          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: effectiveLocal },
+          [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: pushUpdatedAt, localUpdatedAt: pushUpdatedAt, dirty: false, deviceId, lastError: '' }
         });
       } else if (isSyncDataEmpty(effectiveLocal)) {
         actionTaken = 'pulled';
@@ -1931,25 +2645,9 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
           [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: remoteData },
           [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: remoteUpdatedAt || nowIso, localUpdatedAt: remoteUpdatedAt || nowIso, dirty: false, deviceId, lastError: '' }
         });
-      } else if (meta.dirty) {
-        // ローカルに未送信変更がある場合は安全に和集合マージしてPush
-        const merged = mergeSyncPayloads(effectiveLocal, remoteData);
-        const uploaded = await driveUploadSyncFile(token, fileId, {
-          version: 1,
-          updatedAt: nowIso,
-          deviceId,
-          data: merged
-        });
-        fileId = uploaded.id || fileId;
-        actionTaken = 'merged';
-        appliedData = merged;
-        await chrome.storage.local.set({
-          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: merged },
-          [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: nowIso, localUpdatedAt: nowIso, dirty: false, deviceId, lastError: '' }
-        });
       } else {
-        const localTime = Date.parse(effectiveLocalUpdatedAt || 0) || 0;
-        const remoteTime = Date.parse(remoteUpdatedAt || 0) || 0;
+        const localTime = effectiveLocalUpdatedAt ? (Date.parse(effectiveLocalUpdatedAt) || 0) : 0;
+        const remoteTime = remoteUpdatedAt ? (Date.parse(remoteUpdatedAt) || 0) : 0;
         if (remoteTime > localTime + 1000) {
           actionTaken = 'pulled';
           appliedData = remoteData;

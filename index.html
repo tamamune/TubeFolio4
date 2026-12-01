@@ -573,13 +573,24 @@
         </a>
 
         <!-- 2. 再生リスト -->
-        <a href="#playlist" data-nav-type="playlist" class="nav-item-link group flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] font-medium text-lenval-dark/90 dark:text-stone-200 hover:text-black dark:hover:text-white transition-colors">
-          <svg class="w-3.5 h-3.5 text-lenval-muted dark:text-stone-400 group-hover:text-black dark:group-hover:text-white transition-colors flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/><polygon points="16 12 21 15 16 18 16 12"/></svg>
-          <span class="nav-roll-wrapper">
-            <span class="nav-roll-text">再生リスト</span>
-            <span class="nav-roll-hover font-semibold text-black dark:text-white">PLAYLIST</span>
-          </span>
-        </a>
+        <div id="playlistNavContainer" class="relative flex items-center">
+          <a href="#playlist" data-nav-type="playlist" class="nav-item-link group flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] font-medium text-lenval-dark/90 dark:text-stone-200 hover:text-black dark:hover:text-white transition-colors">
+            <svg class="w-3.5 h-3.5 text-lenval-muted dark:text-stone-400 group-hover:text-black dark:group-hover:text-white transition-colors flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/><polygon points="16 12 21 15 16 18 16 12"/></svg>
+            <span class="nav-roll-wrapper">
+              <span class="nav-roll-text">再生リスト</span>
+              <span class="nav-roll-hover font-semibold text-black dark:text-white">PLAYLIST</span>
+            </span>
+          </a>
+          <div id="playlistNavDropdown" class="hidden absolute top-full left-0 mt-2 w-[280px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/70 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.6)] p-2 z-50 text-left text-stone-800 dark:text-stone-100">
+            <div class="flex items-center justify-between px-2.5 py-1.5">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">再生リスト</span>
+              <button id="playlistNavReloadBtn" type="button" class="w-6 h-6 rounded-full hover:bg-lenval-surface dark:hover:bg-stone-800 flex items-center justify-center cursor-pointer" title="再生リストを再取得">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div id="playlistNavList" class="max-h-[60vh] overflow-y-auto space-y-0.5"></div>
+          </div>
+        </div>
 
         <!-- 3. フォルダ -->
         <div id="folderNavContainer" class="relative flex items-center">
@@ -784,7 +795,7 @@
   <!-- ================================================================= -->
   <!-- メインエリア: 動画一覧メイン構成 (元画像通りのゆったり最大幅)         -->
   <!-- ================================================================= -->
-  <main class="pt-16 pb-28 px-4 sm:px-6 md:px-12 max-w-[1780px] mx-auto space-y-8">
+  <main class="pt-11 pb-28 px-4 sm:px-6 md:px-12 max-w-[1780px] mx-auto space-y-6">
 
     <!-- -------------------------------------------------------------
      * 上部フィルター & コントロールバー (一覧直結の洗練されたヘッダー)
@@ -929,19 +940,48 @@
 
 
     <!-- ============================================================= -->
+    <!-- 【再生リストページ】 YouTube 再生リストの動画一覧表示            -->
+    <!-- ============================================================= -->
+    <div id="viewPlaylist" class="hidden !mt-0 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-lenval-border/70 dark:border-stone-800/80">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-9 h-9 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
+            <i data-lucide="list-video" class="w-5 h-5"></i>
+          </span>
+          <div class="min-w-0">
+            <h2 id="playlistDetailName" class="text-lg font-semibold truncate">再生リスト</h2>
+            <p class="text-xs text-lenval-muted dark:text-stone-400"><span id="playlistVideoCount">0 動画</span></p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <button id="playlistPlayAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">
+            <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+            <span>すべて再生</span>
+          </button>
+          <button id="playlistRefreshBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>更新</span>
+          </button>
+        </div>
+      </div>
+      <div id="playlistStatus" class="hidden py-10 text-center text-xs text-lenval-muted dark:text-stone-400"></div>
+      <div id="playlistVideoGrid"></div>
+    </div>
+
+    <!-- ============================================================= -->
     <!-- 【フォルダページ】 登録チャンネルをフォルダ分けして管理         -->
     <!-- ============================================================= -->
-    <div id="viewFolder" class="hidden">
+    <div id="viewFolder" class="hidden !mt-0">
 
-      <aside id="folderSidebar" class="hidden rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] p-3 lg:sticky lg:top-16">
-        <div class="flex items-center justify-between px-1 pb-2">
+      <aside id="folderSidebar" class="hidden rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] p-3 lg:sticky lg:top-12 lg:max-h-[calc(100vh-3.5rem)] flex flex-col">
+        <div class="flex items-center justify-between px-1 pb-2 flex-shrink-0">
           <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ</span>
           <button id="folderCreateBtn" type="button" class="w-6 h-6 rounded-full hover:bg-lenval-surface dark:hover:bg-stone-800 flex items-center justify-center cursor-pointer" title="新しいフォルダを作成">
             <i data-lucide="plus" class="w-4 h-4"></i>
           </button>
         </div>
-        <div id="folderListContainer" class="space-y-0.5"></div>
-        <button id="folderCreateBtn2" type="button" class="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-lenval-border dark:border-stone-700 text-xs text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-100 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
+        <div id="folderListContainer" class="space-y-0.5 flex-1 min-h-0 overflow-y-auto pr-0.5"></div>
+        <button id="folderCreateBtn2" type="button" class="mt-2 flex-shrink-0 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-lenval-border dark:border-stone-700 text-xs text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-100 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
           <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
           <span>新しいフォルダを作成</span>
         </button>
@@ -979,7 +1019,17 @@
               <button type="button" data-folder-type="video" class="folder-type-btn px-3 py-1 rounded-full cursor-pointer">動画</button>
               <button type="button" data-folder-type="short" class="folder-type-btn px-3 py-1 rounded-full cursor-pointer">ショート</button>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="folderPeriodFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-800 rounded-full px-3 py-1.5 text-xs focus:outline-none cursor-pointer" title="期間でフィルタリング">
+                <option value="all">全期間</option>
+                <option value="3d">3日以内</option>
+                <option value="7d">1週間以内</option>
+                <option value="30d">1カ月以内</option>
+                <option value="90d">3カ月以内</option>
+                <option value="180d">6カ月以内</option>
+                <option value="365d">1年以内</option>
+                <option value="over365d">1年以上</option>
+              </select>
               <select id="folderSortSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-800 rounded-full px-3 py-1.5 text-xs focus:outline-none cursor-pointer">
                 <option value="newest">新しい順</option>
                 <option value="oldest">古い順</option>
@@ -1003,14 +1053,25 @@
             <h2 class="text-lg font-semibold">フォルダ管理</h2>
             <p class="text-xs text-lenval-muted dark:text-stone-400">チャンネルを左のフォルダへドラッグ＆ドロップして分類できます</p>
           </div>
-          <button id="manageChannelReloadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            <span>登録チャンネルを再取得</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="manageInsightsProgress" class="hidden text-[11px] font-mono text-blue-600 dark:text-blue-400"></span>
+            <button id="manageFetchInsightsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="動画・ショート・LIVE配信の最新日と説明欄を取得">
+              <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
+              <span>最新日を取得</span>
+            </button>
+            <button id="manageHoverSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="チャンネルホバー時のプレビュー設定">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+              <span>ホバー表示設定</span>
+            </button>
+            <button id="manageChannelReloadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>登録チャンネルを再取得</span>
+            </button>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] text-xs">
-          <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
+          <div class="flex flex-wrap items-center gap-3 flex-1 min-w-[220px]">
             <div class="relative flex-1 min-w-[180px] max-w-xs">
               <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               <input id="manageChannelSearch" type="text" placeholder="チャンネルを検索..." class="w-full pl-8 pr-3 py-1.5 bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500">
@@ -1020,7 +1081,50 @@
               <select id="manageFolderFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"></select>
               <span id="manageActiveFilterChip" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-200 dark:bg-stone-800 text-lenval-dark dark:text-stone-100 text-[11px] font-medium"></span>
             </div>
+            <div class="flex items-center gap-2 flex-wrap border-l border-lenval-border/70 dark:border-stone-800 pl-3">
+              <span class="text-[11px] text-lenval-muted dark:text-stone-400">期間でフィルタリング</span>
+              <select id="managePeriodTargetSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1.5 text-xs focus:outline-none cursor-pointer" title="期間の判定対象">
+                <option value="overall">全体最新</option>
+                <option value="video">動画</option>
+                <option value="short">ショート</option>
+                <option value="live">LIVE</option>
+              </select>
+              <select id="managePeriodFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer" title="期間">
+                <option value="all">すべて</option>
+                <option value="3d">3日以内</option>
+                <option value="7d">1週間以内</option>
+                <option value="30d">1カ月以内</option>
+                <option value="90d">3カ月以内</option>
+                <option value="180d">6カ月以内</option>
+                <option value="365d">1年以内</option>
+                <option value="over365d">1年以上</option>
+              </select>
+            </div>
           </div>
+        </div>
+
+        <div id="manageHoverSettingsPanel" class="hidden flex flex-wrap items-center gap-4 p-3 rounded-xl border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs">
+          <span class="font-medium text-blue-700 dark:text-blue-300">ホバープレビュー設定:</span>
+          <label class="inline-flex items-center gap-2">
+            <span class="text-lenval-muted dark:text-stone-400">表示する項目</span>
+            <select id="hoverPreviewCategorySelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none cursor-pointer">
+              <option value="video">動画</option>
+              <option value="short">ショート</option>
+              <option value="live">LIVE配信</option>
+              <option value="featured">おすすめ動画</option>
+            </select>
+          </label>
+          <label class="inline-flex items-center gap-2">
+            <span class="text-lenval-muted dark:text-stone-400">表示する件数</span>
+            <select id="hoverPreviewCountSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none cursor-pointer">
+              <option value="1">1件</option>
+              <option value="2">2件</option>
+              <option value="3">3件</option>
+              <option value="4">4件</option>
+              <option value="5">5件</option>
+              <option value="6">6件</option>
+            </select>
+          </label>
         </div>
 
         <div id="manageBulkBar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-500/40 bg-blue-500/10 text-xs">
@@ -1045,6 +1149,24 @@
                     </button>
                   </th>
                   <th class="py-2.5 px-3">所属フォルダ</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">
+                    <button id="manageSortVideoBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
+                      <span>動画 最新日</span>
+                      <span id="manageSortVideoArrow"></span>
+                    </button>
+                  </th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">
+                    <button id="manageSortShortBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
+                      <span>ショート 最新日</span>
+                      <span id="manageSortShortArrow"></span>
+                    </button>
+                  </th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">
+                    <button id="manageSortLiveBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
+                      <span>LIVE 最新日</span>
+                      <span id="manageSortLiveArrow"></span>
+                    </button>
+                  </th>
                 </tr>
               </thead>
               <tbody id="manageChannelTableBody" class="divide-y divide-lenval-border/60 dark:divide-stone-800/80"></tbody>
@@ -1490,6 +1612,42 @@
           </div>
         </div>
 
+        <!-- タイムスタンプ比較・同期方向選択パネル -->
+        <div id="driveSyncCompareBox" class="hidden p-3.5 rounded-xl border border-blue-500/40 bg-blue-500/5 dark:bg-blue-950/20 space-y-3">
+          <div id="driveCompareHeadline" class="text-xs font-semibold text-blue-700 dark:text-blue-300 leading-relaxed"></div>
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
+              <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
+                <span>Google Drive</span>
+                <span id="driveCompareRemoteBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
+              </div>
+              <div id="driveCompareRemoteTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+              <div id="driveCompareRemoteCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+            </div>
+            <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
+              <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
+                <span>ローカル</span>
+                <span id="driveCompareLocalBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
+              </div>
+              <div id="driveCompareLocalTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+              <div id="driveCompareLocalCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
+              <span>ローカルからアップロード</span>
+            </button>
+            <button id="driveComparePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+              <i data-lucide="download" class="w-3.5 h-3.5 flex-shrink-0"></i>
+              <span>GoogleDriveからダウンロード</span>
+            </button>
+          </div>
+          <button id="driveCompareCancelBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 text-[11px] transition-colors cursor-pointer">
+            キャンセル
+          </button>
+        </div>
+
         <div id="driveLoggedOutActions" class="pt-1">
           <button id="driveConnectBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
             <i data-lucide="log-in" class="w-4 h-4"></i>
@@ -1500,7 +1658,7 @@
         <div id="driveLoggedInActions" class="hidden space-y-2 pt-1">
           <button id="driveSyncNowBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
             <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-            <span>今すぐ同期</span>
+            <span>今すぐ同期（タイムスタンプ確認）</span>
           </button>
           <div class="grid grid-cols-2 gap-2">
             <button id="drivePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
@@ -1542,9 +1700,23 @@
           <span class="text-[11px] text-lenval-muted dark:text-stone-400">カラー</span>
           <div id="folderColorPalette" class="flex flex-wrap gap-2"></div>
         </div>
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           <span class="text-[11px] text-lenval-muted dark:text-stone-400">アイコン</span>
           <div id="folderIconPalette" class="flex flex-wrap gap-2"></div>
+          <div id="folderIconDropZone" class="flex items-center gap-3 p-2.5 rounded-xl border border-dashed border-lenval-border dark:border-stone-700 bg-lenval-surface/40 dark:bg-stone-900/40 transition-colors">
+            <div id="folderIconImagePreview" class="w-10 h-10 rounded-lg border border-lenval-border/70 dark:border-stone-700 flex items-center justify-center flex-shrink-0 overflow-hidden bg-transparent">
+              <i data-lucide="image" class="w-4 h-4 text-lenval-muted dark:text-stone-500"></i>
+            </div>
+            <div class="flex-1 min-w-0 space-y-1">
+              <div class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">PNG 画像アイコン（背景透明）</div>
+              <div class="text-[10px] text-lenval-muted dark:text-stone-400">ファイル選択・ドロップ・貼り付け (Ctrl+V) に対応</div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <input id="folderIconImageInput" type="file" accept="image/png" class="hidden">
+              <button id="folderIconImagePickBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 text-[11px] font-medium cursor-pointer">PNGを選択</button>
+              <button id="folderIconImageClearBtn" type="button" class="hidden px-2 py-1.5 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 text-[11px] cursor-pointer">削除</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="px-6 py-4 border-t border-lenval-border/70 dark:border-stone-800/80 flex items-center justify-between text-xs">
@@ -1596,6 +1768,9 @@
     tr.is-dragging { opacity: 0.45; }
     html.dark #viewFolder aside, html.dark #viewFolder h2 { color: #F4F4F5; }
   </style>
+
+  <div id="videoPlaylistMenu" class="fixed z-[135] hidden w-[260px] max-w-[90vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-2 text-xs text-lenval-dark dark:text-stone-100"></div>
+  <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] max-w-[92vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
 
   <!-- ================================================================= -->
   <!-- JavaScript: メニューホバー連動 ＆ テーマ切り替え ＆ スクロール制御     -->

@@ -1282,6 +1282,42 @@ document.addEventListener('DOMContentLoaded', () => {
     return CHANNEL_AVATAR_PALETTE[Math.abs(hash) % CHANNEL_AVATAR_PALETTE.length];
   }
 
+  // 動画に紐づくフォルダ一覧を取得（channelId / チャンネル名で照合）
+  function getFoldersForVideo(v) {
+    if (!v || !Array.isArray(folders) || folders.length === 0) return [];
+    const matched = [];
+    const seen = new Set();
+    const chId = v.channelId || '';
+    const chName = String(v.channel || '').trim();
+    const chNameLower = chName.toLowerCase();
+    let resolvedChId = chId;
+    if (!resolvedChId && chNameLower && Array.isArray(subscribedChannels) && subscribedChannels.length > 0) {
+      const found = subscribedChannels.find(c => String(c.title || '').trim().toLowerCase() === chNameLower);
+      if (found && found.id) resolvedChId = found.id;
+    }
+    for (const f of folders) {
+      if (!f || !Array.isArray(f.channelIds)) continue;
+      const hit = (resolvedChId && f.channelIds.includes(resolvedChId))
+        || (chName && f.channelIds.includes('name:' + chName));
+      if (hit && !seen.has(f.id)) {
+        seen.add(f.id);
+        matched.push(f);
+      }
+    }
+    return matched;
+  }
+
+  // チャンネル名・投稿時間の後ろにフォルダ名バッジを描画
+  function renderVideoFolderBadgesHtml(v) {
+    const matched = getFoldersForVideo(v);
+    if (matched.length === 0) return '';
+    const visible = matched.slice(0, 2);
+    const rest = matched.length - visible.length;
+    const pills = visible.map(f => `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-stone-300/70 dark:border-stone-700/80 text-[10px] text-lenval-muted dark:text-stone-400 leading-none max-w-[100px]"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background-color:${escapeHtml(f.color || '#78716C')}"></span><span class="truncate">${escapeHtml(f.name)}</span></span>`).join('');
+    const more = rest > 0 ? `<span class="px-1 py-0.5 rounded border border-stone-300/70 dark:border-stone-700/80 text-[10px] text-lenval-muted dark:text-stone-400 leading-none">+${rest}</span>` : '';
+    return `<span class="inline-flex flex-wrap items-center gap-1 ml-1.5 align-middle">${pills}${more}</span>`;
+  }
+
   function createYouTubeVideoCard(v, index) {
     const card = document.createElement('div');
     card.className = 'yt-video-card group cursor-pointer flex flex-col';
@@ -1326,12 +1362,12 @@ document.addEventListener('DOMContentLoaded', () => {
             ${escapeHtml(v.title)}
           </h3>
           <p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] mt-1 truncate">
-            ${escapeHtml(channelName)}
+            ${escapeHtml(channelName)}${!metaLine ? renderVideoFolderBadgesHtml(v) : ''}
           </p>
-          ${metaLine ? `<p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] truncate">${escapeHtml(metaLine)}</p>` : ''}
+          ${metaLine ? `<p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] flex items-center flex-wrap gap-y-0.5"><span>${escapeHtml(metaLine)}</span>${renderVideoFolderBadgesHtml(v)}</p>` : ''}
         </div>
-        <button type="button" data-action="bookmark" data-video-id="${escapeHtml(v.id)}" class="yt-action-btn p-1.5 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 ${isBookmarked ? 'text-amber-500 dark:text-amber-400' : 'text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100'}" title="ブックマーク">
-          <i data-lucide="bookmark" class="w-4 h-4 ${isBookmarked ? 'fill-current' : ''}"></i>
+        <button type="button" data-action="playlist-menu" data-video-id="${escapeHtml(v.id)}" class="yt-action-btn p-1.5 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100 cursor-pointer" title="再生リストに保存">
+          <i data-lucide="more-vertical" class="w-4 h-4"></i>
         </button>
       </div>
     `;
@@ -1371,10 +1407,10 @@ document.addEventListener('DOMContentLoaded', () => {
           <h3 class="text-[13px] font-medium leading-snug line-clamp-2 text-lenval-dark dark:text-[#F1F1F1]">
             ${escapeHtml(v.title)}
           </h3>
-          <p class="text-[12px] text-lenval-muted dark:text-[#AAAAAA] truncate">${escapeHtml(subText)}</p>
+          <p class="text-[12px] text-lenval-muted dark:text-[#AAAAAA] flex items-center flex-wrap gap-y-0.5"><span class="truncate">${escapeHtml(subText)}</span>${renderVideoFolderBadgesHtml(v)}</p>
         </div>
-        <button type="button" data-action="bookmark" data-video-id="${escapeHtml(v.id)}" class="p-1 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 ${isBookmarked ? 'text-amber-500 dark:text-amber-400' : 'text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100'}" title="ブックマーク">
-          <i data-lucide="bookmark" class="w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}"></i>
+        <button type="button" data-action="playlist-menu" data-video-id="${escapeHtml(v.id)}" class="p-1 rounded-full hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors flex-shrink-0 text-lenval-muted dark:text-[#AAAAAA] opacity-70 group-hover:opacity-100 cursor-pointer" title="再生リストに保存">
+          <i data-lucide="more-vertical" class="w-3.5 h-3.5"></i>
         </button>
       </div>
     `;
@@ -2104,16 +2140,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (navType === 'folder') {
         e.stopPropagation();
+        if (typeof togglePlaylistNavDropdown === 'function') togglePlaylistNavDropdown(false);
         toggleFolderNavDropdown();
         return;
       }
+      if (navType === 'playlist') {
+        e.stopPropagation();
+        toggleFolderNavDropdown(false);
+        if (typeof togglePlaylistNavDropdown === 'function') togglePlaylistNavDropdown();
+        return;
+      }
       toggleFolderNavDropdown(false);
+      if (typeof togglePlaylistNavDropdown === 'function') togglePlaylistNavDropdown(false);
       navLinks.forEach(l => {
         l.classList.remove('font-bold', 'text-black', 'dark:text-white');
         l.classList.add('text-lenval-dark/90', 'dark:text-stone-200');
       });
       link.classList.add('font-bold', 'text-black', 'dark:text-white');
       if (isFolderPageActive) showFolderPage(false);
+      if (typeof showPlaylistPage === 'function' && isPlaylistPageActive) showPlaylistPage(false);
 
       if (navType === 'home') {
         isBookmarkNavActive = false;
@@ -2123,12 +2168,6 @@ document.addEventListener('DOMContentLoaded', () => {
         renderChipBar();
         renderAllViews();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (navType === 'playlist') {
-        isBookmarkNavActive = false;
-        switchHomeView('cinematic');
-        renderAllViews();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-
       } else if (navType === 'bookmark') {
         isBookmarkNavActive = true;
         renderChipBar();
@@ -2551,6 +2590,44 @@ document.addEventListener('DOMContentLoaded', () => {
   const FOLDER_COLORS = ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#78716C'];
   const FOLDER_ICONS = ['folder', 'star', 'heart', 'flame', 'music', 'gamepad-2', 'graduation-cap', 'briefcase'];
 
+  // フォルダアイコン描画ヘルパー（PNG画像設定時は背景透明で表示）
+  function renderFolderIconHtml(folder, boxClass, iconClass) {
+    if (folder && folder.iconImage && String(folder.iconImage).startsWith('data:image/')) {
+      return `<span class="${boxClass} flex items-center justify-center flex-shrink-0 overflow-hidden" style="background-color:transparent"><img src="${escapeHtml(folder.iconImage)}" alt="" class="w-full h-full object-contain"></span>`;
+    }
+    const color = escapeHtml((folder && folder.color) || '#78716C');
+    const icon = escapeHtml((folder && folder.icon) || 'folder');
+    return `<span class="${boxClass} flex items-center justify-center flex-shrink-0 text-white" style="background-color:${color}"><i data-lucide="${icon}" class="${iconClass}"></i></span>`;
+  }
+
+  // 画像ファイル/Blobを透過PNG（最大128x128）のData URLに変換
+  function resizePngToDataUrl(fileOrBlob, maxSize = 128) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('画像として解析できませんでした'));
+        img.onload = () => {
+          const w = img.naturalWidth || img.width || maxSize;
+          const h = img.naturalHeight || img.height || maxSize;
+          const scale = Math.min(1, maxSize / Math.max(w, h));
+          const tw = Math.max(1, Math.round(w * scale));
+          const th = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, tw, th);
+          ctx.drawImage(img, 0, 0, tw, th);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(fileOrBlob);
+    });
+  }
+
   const viewFolder = document.getElementById('viewFolder');
   const folderSidebar = document.getElementById('folderSidebar');
   const folderVideosPane = document.getElementById('folderVideosPane');
@@ -2587,19 +2664,101 @@ document.addEventListener('DOMContentLoaded', () => {
   let folderLayout = 'grid';
   let folderChannelFilter = null;
   let folderSort = 'newest';
+  let folderPeriodFilter = 'all';
+  let collapsedFolderIds = new Set();
+  try {
+    const savedCollapsed = JSON.parse(localStorage.getItem('tubeFolio_collapsed_folders') || '[]');
+    if (Array.isArray(savedCollapsed)) collapsedFolderIds = new Set(savedCollapsed);
+  } catch (e) {}
+  function saveCollapsedFolders() {
+    try { localStorage.setItem('tubeFolio_collapsed_folders', JSON.stringify(Array.from(collapsedFolderIds))); } catch (e) {}
+  }
   let folderVideos = [];
   let folderLoading = false;
   let folderLoadGen = 0;
   let subscribedChannels = [];
   let manageFolderFilter = 'all';
+  let managePeriodFilter = 'all';
+  let managePeriodTarget = 'overall';
   let manageSearchQuery = '';
+  let manageSortKey = 'title';
   let manageSortAsc = true;
   let managePage = 1;
   let managePageSize = 50;
   let manageSelectedIds = new Set();
   let draggingChannelIds = [];
+  let channelInsightsCache = {};
+  let channelHoverSettings = { category: 'video', count: 3 };
+  try {
+    const savedHover = JSON.parse(localStorage.getItem('tubeFolio_channel_hover_settings') || 'null');
+    if (savedHover && typeof savedHover === 'object') {
+      if (['video', 'short', 'live', 'featured'].includes(savedHover.category)) channelHoverSettings.category = savedHover.category;
+      const cnt = Number(savedHover.count);
+      if (cnt >= 1 && cnt <= 6) channelHoverSettings.count = cnt;
+    }
+  } catch (e) {}
+  let isFetchingInsightsBatch = false;
+  let stopInsightsBatchRequested = false;
   const folderVideoCache = new Map();
   const FOLDER_CACHE_TTL = 10 * 60 * 1000;
+
+  function saveChannelHoverSettings() {
+    try { localStorage.setItem('tubeFolio_channel_hover_settings', JSON.stringify(channelHoverSettings)); } catch (e) {}
+  }
+
+  function loadChannelInsightsCache() {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve();
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage({ action: 'GET_CHANNEL_INSIGHTS_CACHE' }, (res) => {
+        if (res && res.success && res.insights && typeof res.insights === 'object') {
+          channelInsightsCache = res.insights;
+        }
+        resolve();
+      });
+    });
+  }
+
+  function matchesPeriodFilter(timestampMs, periodKey) {
+    if (!periodKey || periodKey === 'all') return true;
+    if (!timestampMs) return false;
+    const days = (Date.now() - timestampMs) / 86400000;
+    if (periodKey === '3d') return days <= 3;
+    if (periodKey === '7d') return days <= 7;
+    if (periodKey === '30d') return days <= 30;
+    if (periodKey === '90d') return days <= 90;
+    if (periodKey === '180d') return days <= 180;
+    if (periodKey === '365d') return days <= 365;
+    if (periodKey === 'over365d') return days > 365;
+    return true;
+  }
+
+  function matchesAgeDaysFilter(days, periodKey) {
+    if (!periodKey || periodKey === 'all') return true;
+    if (days === null || days === undefined || isNaN(days)) return false;
+    if (periodKey === '3d') return days <= 3;
+    if (periodKey === '7d') return days <= 7;
+    if (periodKey === '30d') return days <= 30;
+    if (periodKey === '90d') return days <= 90;
+    if (periodKey === '180d') return days <= 180;
+    if (periodKey === '365d') return days <= 365;
+    if (periodKey === 'over365d') return days > 365;
+    return true;
+  }
+
+  function formatInsightDateCell(entry) {
+    if (entry === undefined) return '<span class="text-[11px] text-lenval-muted/60 dark:text-stone-500">-</span>';
+    if (entry === null) return '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">なし</span>';
+    if (entry.timestamp) {
+      const d = new Date(entry.timestamp);
+      const ymd = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+      const sub = entry.publishedText ? `<div class="text-[10px] text-lenval-muted dark:text-stone-400 truncate max-w-[110px]">${escapeHtml(entry.publishedText)}</div>` : '';
+      return `<div class="font-mono text-[11px] leading-tight">${ymd}</div>${sub}`;
+    }
+    if (entry.publishedText) {
+      return `<div class="text-[11px] text-lenval-muted dark:text-stone-300 truncate max-w-[110px]">${escapeHtml(entry.publishedText)}</div>`;
+    }
+    return '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">なし</span>';
+  }
 
   function genFolderId() { return 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
   function getFolder(id) { return folders.find(f => f.id === id) || null; }
@@ -2623,6 +2782,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showFolderPage(on, mode) {
     isFolderPageActive = !!on;
+    if (on && typeof showPlaylistPage === 'function' && isPlaylistPageActive) {
+      showPlaylistPage(false);
+    }
     if (mode) folderPageMode = mode;
     if (viewFolder) {
       viewFolder.classList.toggle('hidden', !on);
@@ -2651,7 +2813,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const cnt = getFolderChannelIds(f).length;
       const sel = isFolderPageActive && folderPageMode === 'videos' && f.id === selectedFolderId;
       return `<button type="button" data-nav-folder-id="${escapeHtml(f.id)}" class="w-full flex items-center gap-2 pr-2.5 py-1.5 rounded-xl text-xs text-left transition-colors cursor-pointer ${sel ? 'bg-stone-100 dark:bg-stone-800 font-semibold' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}" style="padding-left:${10 + depth * 14}px">
-        <span class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-3 h-3"></i></span>
+        ${renderFolderIconHtml(f, 'w-5 h-5 rounded-md', 'w-3 h-3')}
         <span class="flex-1 min-w-0 truncate">${escapeHtml(f.name)}</span>
         <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${cnt}</span>
       </button>${renderFolderNavTree(f.id, depth + 1)}`;
@@ -2860,21 +3022,47 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('フォルダの順番を変更しました');
   }
 
+  // フォルダを別のフォルダのサブフォルダ（またはルート）へ移動
+  function moveFolderToParent(draggedId, targetParentId) {
+    if (!draggedId || draggedId === targetParentId) return;
+    const dragged = getFolder(draggedId);
+    if (!dragged) return;
+    const nextParentId = targetParentId || null;
+    if (nextParentId) {
+      const target = getFolder(nextParentId);
+      if (!target) return;
+      const descendants = getFolderDescendantIds(draggedId);
+      if (descendants.includes(nextParentId)) return;
+    }
+    if ((dragged.parentId || null) === nextParentId) return;
+    dragged.parentId = nextParentId;
+    saveFolders();
+    renderFolderPage();
+    renderFolderNavDropdown();
+    if (folderPageMode === 'manage') renderFolderManagePage();
+    showToast(nextParentId ? 'サブフォルダへ移動しました' : 'メインフォルダへ移動しました');
+  }
+
   // ---- 描画 ----
   function renderFolderTree(parentId, depth) {
     const list = folders.filter(f => (f.parentId || null) === parentId);
     return list.map((f, idx) => {
       const cnt = getFolderChannelIds(f).length;
       const sel = (folderPageMode === 'manage' ? manageFolderFilter === f.id : f.id === selectedFolderId) ? ' is-selected' : '';
+      const hasChildren = folders.some(c => c.parentId === f.id);
+      const isCollapsed = collapsedFolderIds.has(f.id);
+      const toggleBtn = hasChildren
+        ? `<button type="button" data-folder-toggle="${escapeHtml(f.id)}" class="w-4 h-4 rounded hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center flex-shrink-0 cursor-pointer text-stone-400 hover:text-black dark:hover:text-white" title="${isCollapsed ? '開く' : '閉じる'}"><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3 h-3"></i></button>`
+        : '<span class="w-4 h-4 flex-shrink-0"></span>';
       return `
-        <div class="folder-row group flex items-center gap-1.5 pr-1.5 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer select-none transition-colors${sel}" style="padding-left:${6 + depth * 14}px" draggable="true" data-folder-id="${escapeHtml(f.id)}" data-folder-select="${escapeHtml(f.id)}" data-folder-drop="${escapeHtml(f.id)}">
-          <i data-lucide="grip-vertical" class="folder-drag-handle w-3.5 h-3.5 text-stone-400 dark:text-stone-500 opacity-30 group-hover:opacity-100 hover:text-black dark:hover:text-white cursor-grab flex-shrink-0 transition-opacity" title="ドラッグして並び替え"></i>
-          <span class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-3 h-3"></i></span>
+        <div class="folder-row group flex items-center gap-1 pr-1.5 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer select-none transition-colors${sel}" style="padding-left:${4 + depth * 12}px" draggable="true" data-folder-id="${escapeHtml(f.id)}" data-folder-select="${escapeHtml(f.id)}" data-folder-drop="${escapeHtml(f.id)}">
+          <i data-lucide="grip-vertical" class="folder-drag-handle w-3.5 h-3.5 text-stone-400 dark:text-stone-500 opacity-30 group-hover:opacity-100 hover:text-black dark:hover:text-white cursor-grab flex-shrink-0 transition-opacity" title="ドラッグして並び替え・移動"></i>
+          ${toggleBtn}
+          ${renderFolderIconHtml(f, 'w-5 h-5 rounded-md', 'w-3 h-3')}
           <span class="flex-1 min-w-0 truncate text-xs">${escapeHtml(f.name)}</span>
           <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${cnt}</span>
-          <button type="button" data-folder-open-videos="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="このフォルダの動画を見る"><i data-lucide="play" class="w-2.5 h-2.5 fill-current"></i></button>
           <button type="button" data-folder-menu="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="メニュー"><i data-lucide="more-vertical" class="w-3 h-3"></i></button>
-        </div>${renderFolderTree(f.id, depth + 1)}`;
+        </div>${isCollapsed ? '' : renderFolderTree(f.id, depth + 1)}`;
     }).join('');
   }
 
@@ -2895,8 +3083,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const chBtnLabel = document.getElementById('folderChannelsBtnLabel');
       if (nameEl) nameEl.textContent = folder.name;
       if (iconEl) {
-        iconEl.style.backgroundColor = folder.color || '#78716C';
-        iconEl.innerHTML = `<i data-lucide="${escapeHtml(folder.icon || 'folder')}" class="w-5 h-5"></i>`;
+        if (folder.iconImage && String(folder.iconImage).startsWith('data:image/')) {
+          iconEl.style.backgroundColor = 'transparent';
+          iconEl.innerHTML = `<img src="${escapeHtml(folder.iconImage)}" alt="" class="w-full h-full object-contain">`;
+        } else {
+          iconEl.style.backgroundColor = folder.color || '#78716C';
+          iconEl.innerHTML = `<i data-lucide="${escapeHtml(folder.icon || 'folder')}" class="w-5 h-5"></i>`;
+        }
       }
       if (chBtnLabel) chBtnLabel.textContent = `${getFolderChannelIds(folder).length} チャンネル`;
       renderFolderChips(folder);
@@ -2910,6 +3103,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-folder-layout]').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-folder-layout') === folderLayout));
     const sortEl = document.getElementById('folderSortSelect');
     if (sortEl) sortEl.value = folderSort;
+    const periodEl = document.getElementById('folderPeriodFilterSelect');
+    if (periodEl) periodEl.value = folderPeriodFilter;
   }
 
   function renderFolderChips(folder) {
@@ -2928,6 +3123,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (folderChannelFilter) list = list.filter(v => v.channelId === folderChannelFilter);
     if (folderTypeFilter === 'video') list = list.filter(v => !isShortVideo(v));
     if (folderTypeFilter === 'short') list = list.filter(v => isShortVideo(v));
+    if (folderPeriodFilter !== 'all') {
+      list = list.filter(v => {
+        const sec = parsePublishedAgeSec(v.publishedText, v.addedAt, 0);
+        return matchesAgeDaysFilter(sec / 86400, folderPeriodFilter);
+      });
+    }
     const age = (v, i) => parsePublishedAgeSec(v.publishedText, v.addedAt, i);
     const decorated = list.map((v, i) => ({ v, a: age(v, i) }));
     if (folderSort === 'oldest') decorated.sort((x, y) => y.a - x.a);
@@ -3003,14 +3204,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ---- 作成・編集モーダル ----
   let editingFolderId = null;
-  let editDraft = { color: FOLDER_COLORS[0], icon: 'folder', parentId: null };
+  let editDraft = { color: FOLDER_COLORS[0], icon: 'folder', iconImage: null, parentId: null };
 
   function renderFolderEditPalettes() {
     const cp = document.getElementById('folderColorPalette');
     const ip = document.getElementById('folderIconPalette');
+    const previewEl = document.getElementById('folderIconImagePreview');
+    const clearBtn = document.getElementById('folderIconImageClearBtn');
+    const hasImg = !!(editDraft.iconImage && String(editDraft.iconImage).startsWith('data:image/'));
     if (cp) cp.innerHTML = FOLDER_COLORS.map(c => `<button type="button" data-folder-color="${c}" class="w-6 h-6 rounded-full cursor-pointer ring-offset-2 ring-offset-white dark:ring-offset-[#161618] ${editDraft.color === c ? 'ring-2 ring-blue-500' : ''}" style="background-color:${c}"></button>`).join('');
-    if (ip) ip.innerHTML = FOLDER_ICONS.map(i => `<button type="button" data-folder-icon="${i}" class="w-8 h-8 rounded-lg flex items-center justify-center text-white cursor-pointer ${editDraft.icon === i ? 'ring-2 ring-blue-500' : 'opacity-60 hover:opacity-100'}" style="background-color:${editDraft.color}"><i data-lucide="${i}" class="w-4 h-4"></i></button>`).join('');
+    if (ip) ip.innerHTML = FOLDER_ICONS.map(i => `<button type="button" data-folder-icon="${i}" class="w-8 h-8 rounded-lg flex items-center justify-center text-white cursor-pointer ${!hasImg && editDraft.icon === i ? 'ring-2 ring-blue-500' : 'opacity-60 hover:opacity-100'}" style="background-color:${editDraft.color}"><i data-lucide="${i}" class="w-4 h-4"></i></button>`).join('');
+    if (previewEl) {
+      previewEl.innerHTML = hasImg
+        ? `<img src="${escapeHtml(editDraft.iconImage)}" alt="" class="w-full h-full object-contain">`
+        : '<i data-lucide="image" class="w-4 h-4 text-lenval-muted dark:text-stone-500"></i>';
+    }
+    if (clearBtn) clearBtn.classList.toggle('hidden', !hasImg);
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  async function applyFolderIconFile(fileOrBlob) {
+    if (!fileOrBlob) return;
+    const type = String(fileOrBlob.type || '').toLowerCase();
+    if (type && !type.includes('png') && !type.startsWith('image/')) {
+      showToast('PNG 画像を選択してください');
+      return;
+    }
+    try {
+      const dataUrl = await resizePngToDataUrl(fileOrBlob, 128);
+      editDraft.iconImage = dataUrl;
+      renderFolderEditPalettes();
+      showToast('PNG アイコンを設定しました');
+    } catch (err) {
+      showToast(err?.message || '画像の読み込みに失敗しました');
+    }
   }
 
   function openFolderEditModal(folderId, presetParentId) {
@@ -3020,6 +3247,7 @@ document.addEventListener('DOMContentLoaded', () => {
     editDraft = {
       color: (f && f.color) || FOLDER_COLORS[0],
       icon: (f && f.icon) || 'folder',
+      iconImage: (f && f.iconImage) || null,
       parentId: f ? (f.parentId || null) : (presetParentId || null)
     };
     const titleEl = document.getElementById('folderEditTitle');
@@ -3052,9 +3280,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const parentId = parentSel ? (parentSel.value || null) : null;
     if (editingFolderId) {
       const f = getFolder(editingFolderId);
-      if (f) Object.assign(f, { name, parentId, color: editDraft.color, icon: editDraft.icon });
+      if (f) Object.assign(f, { name, parentId, color: editDraft.color, icon: editDraft.icon, iconImage: editDraft.iconImage || null });
     } else {
-      const nf = { id: genFolderId(), name, parentId, color: editDraft.color, icon: editDraft.icon, channelIds: [], createdAt: new Date().toISOString() };
+      const nf = { id: genFolderId(), name, parentId, color: editDraft.color, icon: editDraft.icon, iconImage: editDraft.iconImage || null, channelIds: [], createdAt: new Date().toISOString() };
       folders.push(nf);
       editingFolderId = nf.id;
       selectedFolderId = nf.id;
@@ -3227,7 +3455,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         html += folders.map(f => {
           const on = f.channelIds.includes(targetId);
-          return `<button type="button" data-quick-folder="${escapeHtml(f.id)}" data-quick-channel="${escapeHtml(targetId)}" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-stone-800 cursor-pointer"><span class="w-4 h-4 rounded flex items-center justify-center text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><i data-lucide="${escapeHtml(f.icon || 'folder')}" class="w-2.5 h-2.5"></i></span><span class="flex-1 text-left truncate">${escapeHtml(f.name)}</span>${on ? '<i data-lucide="check" class="w-3.5 h-3.5 text-emerald-400"></i>' : ''}</button>`;
+          return `<button type="button" data-quick-folder="${escapeHtml(f.id)}" data-quick-channel="${escapeHtml(targetId)}" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-stone-800 cursor-pointer">${renderFolderIconHtml(f, 'w-4 h-4 rounded', 'w-2.5 h-2.5')}<span class="flex-1 text-left truncate">${escapeHtml(f.name)}</span>${on ? '<i data-lucide="check" class="w-3.5 h-3.5 text-emerald-400"></i>' : ''}</button>`;
         }).join('');
       }
       html += '<button type="button" data-quick-new class="w-full flex items-center gap-2 px-3 py-2 mt-1 border-t border-stone-800 hover:bg-stone-800 cursor-pointer"><i data-lucide="folder-plus" class="w-3.5 h-3.5"></i><span>新しいフォルダを作成</span></button>';
@@ -3243,6 +3471,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const filterSel = document.getElementById('manageFolderFilterSelect');
     const bulkSel = document.getElementById('manageBulkFolderSelect');
     const chip = document.getElementById('manageActiveFilterChip');
+    const periodTargetSel = document.getElementById('managePeriodTargetSelect');
+    const periodFilterSel = document.getElementById('managePeriodFilterSelect');
+    const hoverCatSel = document.getElementById('hoverPreviewCategorySelect');
+    const hoverCountSel = document.getElementById('hoverPreviewCountSelect');
+
     if (filterSel) {
       filterSel.innerHTML = '<option value="all">すべて</option><option value="unassigned">未分類のみ</option>' +
         folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('');
@@ -3251,6 +3484,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       filterSel.value = manageFolderFilter;
     }
+    if (periodTargetSel) periodTargetSel.value = managePeriodTarget;
+    if (periodFilterSel) periodFilterSel.value = managePeriodFilter;
+    if (hoverCatSel) hoverCatSel.value = channelHoverSettings.category;
+    if (hoverCountSel) hoverCountSel.value = String(channelHoverSettings.count);
+
     if (bulkSel) {
       bulkSel.innerHTML = folders.length
         ? folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('')
@@ -3265,7 +3503,9 @@ document.addEventListener('DOMContentLoaded', () => {
         chip.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" id="manageClearFilterBtn" class="hover:text-red-500 cursor-pointer" title="フィルタ解除">×</button>`;
       }
     }
-    renderManageChannelTable();
+    loadChannelInsightsCache().then(() => {
+      renderManageChannelTable();
+    });
   }
 
   function getFilteredManageChannels() {
@@ -3279,13 +3519,26 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const list = subscribedChannels.filter(ch => {
       if (q && !String(ch.title || '').toLowerCase().includes(q)) return false;
-      if (manageFolderFilter === 'unassigned') return !assignedAny.has(ch.id);
-      if (filterSet) return filterSet.has(ch.id);
+      if (manageFolderFilter === 'unassigned') {
+        if (assignedAny.has(ch.id)) return false;
+      } else if (filterSet && !filterSet.has(ch.id)) {
+        return false;
+      }
+      if (managePeriodFilter !== 'all') {
+        const ins = channelInsightsCache[ch.id];
+        const ts = ins && ins.latest && ins.latest[managePeriodTarget] ? ins.latest[managePeriodTarget].timestamp : null;
+        if (!matchesPeriodFilter(ts, managePeriodFilter)) return false;
+      }
       return true;
     });
     list.sort((a, b) => {
+      if (manageSortKey === 'video' || manageSortKey === 'short' || manageSortKey === 'live') {
+        const ta = channelInsightsCache[a.id]?.latest?.[manageSortKey]?.timestamp || 0;
+        const tb = channelInsightsCache[b.id]?.latest?.[manageSortKey]?.timestamp || 0;
+        if (ta !== tb) return manageSortAsc ? (tb - ta) : (ta - tb);
+      }
       const cmp = String(a.title || '').localeCompare(String(b.title || ''), 'ja');
-      return manageSortAsc ? cmp : -cmp;
+      return manageSortKey === 'title' ? (manageSortAsc ? cmp : -cmp) : cmp;
     });
     return list;
   }
@@ -3299,8 +3552,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextBtn = document.getElementById('manageNextPageBtn');
     const allCb = document.getElementById('manageSelectAllCb');
     const sortArrow = document.getElementById('manageSortArrow');
+    const sortVideoArrow = document.getElementById('manageSortVideoArrow');
+    const sortShortArrow = document.getElementById('manageSortShortArrow');
+    const sortLiveArrow = document.getElementById('manageSortLiveArrow');
     if (!tbody) return;
-    if (sortArrow) sortArrow.textContent = manageSortAsc ? '↑' : '↓';
+    if (sortArrow) sortArrow.textContent = manageSortKey === 'title' ? (manageSortAsc ? '↑' : '↓') : '';
+    if (sortVideoArrow) sortVideoArrow.textContent = manageSortKey === 'video' ? (manageSortAsc ? '↓' : '↑') : '';
+    if (sortShortArrow) sortShortArrow.textContent = manageSortKey === 'short' ? (manageSortAsc ? '↓' : '↑') : '';
+    if (sortLiveArrow) sortLiveArrow.textContent = manageSortKey === 'live' ? (manageSortAsc ? '↓' : '↑') : '';
 
     const list = getFilteredManageChannels();
     const total = list.length;
@@ -3316,7 +3575,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nextBtn) nextBtn.disabled = managePage >= maxPage;
 
     if (slice.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="3" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">該当するチャンネルがありません</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">該当するチャンネルがありません</td></tr>';
     } else {
       tbody.innerHTML = slice.map(ch => {
         const checked = manageSelectedIds.has(ch.id);
@@ -3325,10 +3584,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const pills = belong.length
           ? belong.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] text-white" style="background-color:${escapeHtml(f.color || '#78716C')}"><span>${escapeHtml(f.name)}</span><button type="button" data-manage-remove-ch="${escapeHtml(ch.id)}" data-manage-remove-folder="${escapeHtml(f.id)}" class="opacity-80 hover:opacity-100 ml-0.5 cursor-pointer" title="このフォルダから外す">×</button></span>`).join('')
           : '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">未分類</span>';
+        const ins = channelInsightsCache[ch.id];
+        const vCell = formatInsightDateCell(ins ? ins.latest?.video : undefined);
+        const sCell = formatInsightDateCell(ins ? ins.latest?.short : undefined);
+        const lCell = formatInsightDateCell(ins ? ins.latest?.live : undefined);
         return `<tr draggable="true" data-drag-channel="${escapeHtml(ch.id)}" class="hover:bg-lenval-surface/50 dark:hover:bg-stone-900/40 transition-colors">
           <td class="py-2.5 px-3"><div class="flex items-center gap-2"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}><i data-lucide="grip-vertical" class="w-3.5 h-3.5 text-lenval-muted cursor-grab flex-shrink-0"></i></div></td>
           <td class="py-2.5 px-3"><div class="flex items-center gap-2.5 min-w-0">${folderChannelAvatarHtml(ch, 'w-7 h-7')}<span class="font-medium truncate max-w-[260px]">${escapeHtml(ch.title)}</span>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-lenval-muted hover:text-black dark:hover:text-white flex-shrink-0"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}</div></td>
           <td class="py-2.5 px-3"><div class="flex flex-wrap items-center gap-1.5">${pills}</div></td>
+          <td class="py-2.5 px-3 whitespace-nowrap">${vCell}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap">${sCell}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap">${lCell}</td>
         </tr>`;
       }).join('');
     }
@@ -3397,10 +3663,59 @@ document.addEventListener('DOMContentLoaded', () => {
         const c = e.target.closest('[data-folder-color]');
         if (c) { editDraft.color = c.getAttribute('data-folder-color'); renderFolderEditPalettes(); return; }
         const i = e.target.closest('[data-folder-icon]');
-        if (i) { editDraft.icon = i.getAttribute('data-folder-icon'); renderFolderEditPalettes(); }
+        if (i) { editDraft.icon = i.getAttribute('data-folder-icon'); editDraft.iconImage = null; renderFolderEditPalettes(); }
       });
       const nameInputEl = document.getElementById('folderNameInput');
       if (nameInputEl) nameInputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFolderFromModal(); });
+
+      const iconPickBtn = document.getElementById('folderIconImagePickBtn');
+      const iconInput = document.getElementById('folderIconImageInput');
+      const iconClearBtn = document.getElementById('folderIconImageClearBtn');
+      const iconDropZone = document.getElementById('folderIconDropZone');
+      if (iconPickBtn && iconInput) {
+        iconPickBtn.addEventListener('click', () => iconInput.click());
+        iconInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) applyFolderIconFile(file);
+          iconInput.value = '';
+        });
+      }
+      if (iconClearBtn) {
+        iconClearBtn.addEventListener('click', () => {
+          editDraft.iconImage = null;
+          renderFolderEditPalettes();
+        });
+      }
+      if (iconDropZone) {
+        iconDropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          iconDropZone.classList.add('border-blue-500', 'bg-blue-500/5');
+        });
+        iconDropZone.addEventListener('dragleave', () => {
+          iconDropZone.classList.remove('border-blue-500', 'bg-blue-500/5');
+        });
+        iconDropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          iconDropZone.classList.remove('border-blue-500', 'bg-blue-500/5');
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) applyFolderIconFile(file);
+        });
+      }
+      document.addEventListener('paste', (e) => {
+        if (folderEditModal.classList.contains('hidden')) return;
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (const item of items) {
+          if (item.type && item.type.startsWith('image/')) {
+            const blob = item.getAsFile();
+            if (blob) {
+              e.preventDefault();
+              applyFolderIconFile(blob);
+              break;
+            }
+          }
+        }
+      });
     }
     if (folderChannelPicker) {
       folderChannelPicker.addEventListener('click', (e) => { if (e.target === folderChannelPicker) closeFolderPicker(); });
@@ -3429,6 +3744,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const menuBtn = e.target.closest('[data-folder-menu]');
         if (menuBtn) { e.stopPropagation(); showFolderRowMenu(menuBtn.getAttribute('data-folder-menu'), menuBtn.getBoundingClientRect()); return; }
+        const toggleBtn = e.target.closest('[data-folder-toggle]');
+        if (toggleBtn) {
+          e.stopPropagation();
+          const fid = toggleBtn.getAttribute('data-folder-toggle');
+          if (collapsedFolderIds.has(fid)) collapsedFolderIds.delete(fid);
+          else collapsedFolderIds.add(fid);
+          saveCollapsedFolders();
+          renderFolderPage();
+          return;
+        }
         const row = e.target.closest('[data-folder-select]');
         if (row) {
           hideFolderMenus();
@@ -3466,6 +3791,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const sortEl = document.getElementById('folderSortSelect');
       if (sortEl) sortEl.addEventListener('change', (e) => { folderSort = e.target.value; renderFolderVideos(); });
+      const periodEl = document.getElementById('folderPeriodFilterSelect');
+      if (periodEl) periodEl.addEventListener('change', (e) => { folderPeriodFilter = e.target.value; renderFolderVideos(); });
     }
     if (folderNavDropdown) {
       folderNavDropdown.addEventListener('click', (e) => {
@@ -3541,18 +3868,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const rect = row.getBoundingClientRect();
           const relY = e.clientY - rect.top;
-          const isBefore = relY < rect.height / 2;
+          const isBefore = relY < rect.height * 0.25;
+          const isAfter = relY > rect.height * 0.75;
 
-          folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after').forEach(el => {
-            if (el !== row) el.classList.remove('folder-drop-before', 'folder-drop-after');
+          folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
+            if (el !== row) el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
           });
 
           if (isBefore) {
             row.classList.add('folder-drop-before');
-            row.classList.remove('folder-drop-after');
-          } else {
+            row.classList.remove('folder-drop-after', 'folder-drop-target');
+          } else if (isAfter) {
             row.classList.add('folder-drop-after');
-            row.classList.remove('folder-drop-before');
+            row.classList.remove('folder-drop-before', 'folder-drop-target');
+          } else {
+            row.classList.add('folder-drop-target');
+            row.classList.remove('folder-drop-before', 'folder-drop-after');
           }
         }
       });
@@ -3567,6 +3898,7 @@ document.addEventListener('DOMContentLoaded', () => {
       folderListContainer.addEventListener('drop', (e) => {
         const row = e.target.closest('.folder-row[data-folder-id]');
         const wasBefore = row ? row.classList.contains('folder-drop-before') : false;
+        const wasTarget = row ? row.classList.contains('folder-drop-target') : false;
 
         folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
           el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
@@ -3590,8 +3922,12 @@ document.addEventListener('DOMContentLoaded', () => {
           e.preventDefault();
           const targetId = row.getAttribute('data-folder-id');
           if (targetId && targetId !== draggingFolderId) {
-            const position = wasBefore ? 'before' : 'after';
-            reorderFolder(draggingFolderId, targetId, position);
+            if (wasTarget) {
+              moveFolderToParent(draggingFolderId, targetId);
+            } else {
+              const position = wasBefore ? 'before' : 'after';
+              reorderFolder(draggingFolderId, targetId, position);
+            }
           }
           draggingFolderId = null;
         }
@@ -3647,7 +3983,255 @@ document.addEventListener('DOMContentLoaded', () => {
     if (mSearch) mSearch.addEventListener('input', (e) => { manageSearchQuery = e.target.value; managePage = 1; renderManageChannelTable(); });
     const mFilter = document.getElementById('manageFolderFilterSelect');
     if (mFilter) mFilter.addEventListener('change', (e) => { manageFolderFilter = e.target.value; managePage = 1; renderFolderPage(); renderFolderManagePage(); });
-    on('manageSortChannelBtn', () => { manageSortAsc = !manageSortAsc; renderManageChannelTable(); });
+    const setManageSort = (key) => {
+      if (manageSortKey === key) manageSortAsc = !manageSortAsc;
+      else { manageSortKey = key; manageSortAsc = true; }
+      renderManageChannelTable();
+    };
+    on('manageSortChannelBtn', () => setManageSort('title'));
+    on('manageSortVideoBtn', () => setManageSort('video'));
+    on('manageSortShortBtn', () => setManageSort('short'));
+    on('manageSortLiveBtn', () => setManageSort('live'));
+
+    const periodTargetSel = document.getElementById('managePeriodTargetSelect');
+    if (periodTargetSel) {
+      periodTargetSel.addEventListener('change', () => {
+        managePeriodTarget = periodTargetSel.value;
+        managePage = 1;
+        renderManageChannelTable();
+      });
+    }
+    const periodFilterSel = document.getElementById('managePeriodFilterSelect');
+    if (periodFilterSel) {
+      periodFilterSel.addEventListener('change', () => {
+        managePeriodFilter = periodFilterSel.value;
+        managePage = 1;
+        renderManageChannelTable();
+      });
+    }
+
+    on('manageFetchInsightsBtn', () => fetchManageChannelInsightsBatch());
+    on('manageHoverSettingsBtn', () => {
+      const panel = document.getElementById('manageHoverSettingsPanel');
+      if (panel) panel.classList.toggle('hidden');
+    });
+    const hoverCatSel = document.getElementById('hoverPreviewCategorySelect');
+    if (hoverCatSel) {
+      hoverCatSel.addEventListener('change', () => {
+        channelHoverSettings.category = hoverCatSel.value;
+        saveChannelHoverSettings();
+        showToast('ホバー表示項目を更新しました');
+      });
+    }
+    const hoverCountSel = document.getElementById('hoverPreviewCountSelect');
+    if (hoverCountSel) {
+      hoverCountSel.addEventListener('change', () => {
+        channelHoverSettings.count = Number(hoverCountSel.value) || 3;
+        saveChannelHoverSettings();
+        showToast('ホバー表示件数を更新しました');
+      });
+    }
+
+    // チャンネルホバープレビューカード制御
+    let hoverShowTimer = null;
+    let hoverHideTimer = null;
+    let currentHoverChannelId = null;
+    let currentHoverCategory = null;
+    const hoverCard = document.getElementById('channelHoverCard');
+
+    function renderHoverCardContent(ch, ins, activeCat) {
+      if (!hoverCard) return;
+      const cat = activeCat || channelHoverSettings.category || 'video';
+      currentHoverCategory = cat;
+      const count = Number(channelHoverSettings.count) || 3;
+      const url = ch.id.startsWith('UC') ? `https://www.youtube.com/channel/${encodeURIComponent(ch.id)}` : '';
+
+      const latestBadge = (label, entry) => {
+        let txt = '未取得';
+        if (entry === null) txt = 'なし';
+        else if (entry && entry.timestamp) {
+          const d = new Date(entry.timestamp);
+          txt = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        } else if (entry && entry.publishedText) {
+          txt = entry.publishedText;
+        }
+        return `<span class="px-2 py-0.5 rounded bg-lenval-surface dark:bg-stone-800 text-[10px] text-lenval-muted dark:text-stone-300">${label}: <strong class="font-mono text-lenval-dark dark:text-stone-100">${escapeHtml(txt)}</strong></span>`;
+      };
+
+      let bodyHtml = '';
+      if (!ins) {
+        bodyHtml = '<div class="py-6 text-center text-lenval-muted dark:text-stone-400"><span class="inline-flex items-center gap-2"><span class="w-4 h-4 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></span>チャンネル情報を取得中...</span></div>';
+      } else {
+        const desc = ins.description ? escapeHtml(ins.description) : '説明なし';
+        const tabs = [
+          { key: 'video', label: '動画' },
+          { key: 'short', label: 'ショート' },
+          { key: 'live', label: 'LIVE配信' },
+          { key: 'featured', label: 'おすすめ' }
+        ];
+        const items = (ins.items && Array.isArray(ins.items[cat])) ? ins.items[cat].slice(0, count) : [];
+        const itemsHtml = items.length > 0
+          ? items.map(v => {
+              const vUrl = v.isShort ? `https://www.youtube.com/shorts/${encodeURIComponent(v.id)}` : `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`;
+              return `<a href="${vUrl}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800/80 transition-colors group">
+                <img src="${escapeHtml(v.thumbnail || '')}" alt="" class="w-20 aspect-video object-cover rounded flex-shrink-0 bg-stone-800">
+                <div class="min-w-0 flex-1">
+                  <div class="text-[11px] font-medium line-clamp-2 group-hover:text-blue-500 leading-snug">${escapeHtml(v.title || '')}</div>
+                  <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">${escapeHtml(v.publishedText || '')}</div>
+                </div>
+              </a>`;
+            }).join('')
+          : '<div class="py-4 text-center text-[11px] text-lenval-muted dark:text-stone-400">表示できる動画がありません</div>';
+
+        bodyHtml = `
+          <div class="flex flex-wrap gap-1.5">${latestBadge('動画', ins.latest?.video)}${latestBadge('ショート', ins.latest?.short)}${latestBadge('LIVE', ins.latest?.live)}</div>
+          <p class="text-[11px] text-lenval-muted dark:text-stone-300 line-clamp-3 leading-relaxed bg-lenval-surface/60 dark:bg-stone-900/60 p-2 rounded-lg">${desc}</p>
+          <div class="flex items-center justify-between gap-1 border-b border-lenval-border/60 dark:border-stone-800 pb-1.5">
+            <div class="flex items-center gap-1">
+              ${tabs.map(t => `<button type="button" data-hover-tab="${t.key}" class="px-2 py-1 rounded-md text-[11px] cursor-pointer ${cat === t.key ? 'bg-blue-600 text-white font-medium' : 'text-lenval-muted hover:bg-lenval-surface dark:hover:bg-stone-800'}">${t.label}</button>`).join('')}
+            </div>
+            <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${count}件</span>
+          </div>
+          <div class="space-y-1 max-h-[240px] overflow-y-auto">${itemsHtml}</div>
+        `;
+      }
+
+      hoverCard.innerHTML = `
+        <div class="space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            ${folderChannelAvatarHtml(ch, 'w-8 h-8')}
+            <div class="min-w-0 flex-1">
+              <div class="font-semibold text-xs truncate">${escapeHtml(ch.title || '')}</div>
+              ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-[10px] text-blue-500 hover:underline">YouTubeで開く</a>` : ''}
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>
+      `;
+    }
+
+    function positionHoverCard(anchorRect) {
+      if (!hoverCard) return;
+      hoverCard.classList.remove('hidden');
+      const cardW = hoverCard.offsetWidth || 380;
+      const cardH = hoverCard.offsetHeight || 320;
+      // 画面右側に固定寄りで表示し、左側のチャンネル一覧やフォルダツリーに被らないようにする
+      const left = Math.max(12, window.innerWidth - cardW - 20);
+      const minTop = 52;
+      const maxTop = Math.max(minTop, window.innerHeight - cardH - 12);
+      const top = Math.min(Math.max(minTop, anchorRect.top - 16), maxTop);
+      hoverCard.style.left = `${left}px`;
+      hoverCard.style.top = `${top}px`;
+    }
+
+    function showChannelHoverCard(chId, anchorEl) {
+      if (!hoverCard || !chId) return;
+      const ch = findChannelInfo(chId) || { id: chId, title: chId, avatar: '' };
+      currentHoverChannelId = chId;
+      const ins = channelInsightsCache[chId] || null;
+      renderHoverCardContent(ch, ins, channelHoverSettings.category);
+      positionHoverCard(anchorEl.getBoundingClientRect());
+      if (!ins && isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
+          if (res && res.success && res.insight) {
+            channelInsightsCache[chId] = res.insight;
+            if (currentHoverChannelId === chId && !hoverCard.classList.contains('hidden')) {
+              renderHoverCardContent(ch, res.insight, currentHoverCategory);
+              positionHoverCard(anchorEl.getBoundingClientRect());
+            }
+            renderManageChannelTable();
+          }
+        });
+      }
+    }
+
+    function hideChannelHoverCard() {
+      if (hoverCard) hoverCard.classList.add('hidden');
+      currentHoverChannelId = null;
+    }
+
+    const manageTbodyForHover = document.getElementById('manageChannelTableBody');
+    if (manageTbodyForHover && hoverCard) {
+      manageTbodyForHover.addEventListener('mouseover', (e) => {
+        const tr = e.target.closest('tr[data-drag-channel]');
+        if (!tr) return;
+        const chId = tr.getAttribute('data-drag-channel');
+        if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+        if (currentHoverChannelId === chId && !hoverCard.classList.contains('hidden')) return;
+        if (hoverShowTimer) clearTimeout(hoverShowTimer);
+        hoverShowTimer = setTimeout(() => showChannelHoverCard(chId, tr), 280);
+      });
+      manageTbodyForHover.addEventListener('mouseout', (e) => {
+        const tr = e.target.closest('tr[data-drag-channel]');
+        if (!tr || tr.contains(e.relatedTarget)) return;
+        if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
+        if (hoverHideTimer) clearTimeout(hoverHideTimer);
+        hoverHideTimer = setTimeout(() => hideChannelHoverCard(), 220);
+      });
+      hoverCard.addEventListener('mouseenter', () => {
+        if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+      });
+      hoverCard.addEventListener('mouseleave', () => {
+        if (hoverHideTimer) clearTimeout(hoverHideTimer);
+        hoverHideTimer = setTimeout(() => hideChannelHoverCard(), 200);
+      });
+      hoverCard.addEventListener('click', (e) => {
+        const tabBtn = e.target.closest('[data-hover-tab]');
+        if (tabBtn && currentHoverChannelId) {
+          const cat = tabBtn.getAttribute('data-hover-tab');
+          const ch = findChannelInfo(currentHoverChannelId) || { id: currentHoverChannelId, title: currentHoverChannelId };
+          const ins = channelInsightsCache[currentHoverChannelId] || null;
+          renderHoverCardContent(ch, ins, cat);
+        }
+      });
+    }
+
+    async function fetchManageChannelInsightsBatch() {
+      if (isFetchingInsightsBatch) {
+        stopInsightsBatchRequested = true;
+        return;
+      }
+      if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+      const targets = getFilteredManageChannels().filter(ch => ch.id && ch.id.startsWith('UC'));
+      if (targets.length === 0) {
+        showToast('対象チャンネルがありません');
+        return;
+      }
+      isFetchingInsightsBatch = true;
+      stopInsightsBatchRequested = false;
+      const btn = document.getElementById('manageFetchInsightsBtn');
+      const prog = document.getElementById('manageInsightsProgress');
+      if (btn) btn.querySelector('span').textContent = '取得を停止';
+      if (prog) {
+        prog.classList.remove('hidden');
+        prog.textContent = `0 / ${targets.length}`;
+      }
+
+      let done = 0;
+      let idx = 0;
+      const worker = async () => {
+        while (idx < targets.length && !stopInsightsBatchRequested) {
+          const ch = targets[idx++];
+          await new Promise((resolve) => {
+            chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: ch.id, channelTitle: ch.title, force: false }, (res) => {
+              if (res && res.success && res.insight) {
+                channelInsightsCache[ch.id] = res.insight;
+              }
+              done++;
+              if (prog) prog.textContent = `${done} / ${targets.length}`;
+              if (done % 3 === 0 || done === targets.length) renderManageChannelTable();
+              resolve();
+            });
+          });
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      isFetchingInsightsBatch = false;
+      if (btn) btn.querySelector('span').textContent = '最新日を取得';
+      if (prog) prog.classList.add('hidden');
+      renderManageChannelTable();
+      showToast(stopInsightsBatchRequested ? '最新日の取得を中断しました' : '最新日の取得が完了しました');
+    }
     const mAllCb = document.getElementById('manageSelectAllCb');
     if (mAllCb) mAllCb.addEventListener('change', (e) => {
       const list = getFilteredManageChannels();
@@ -3795,32 +4379,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isApplyingRemoteSync || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
     const nowIso = new Date().toISOString();
     const localData = collectSyncData();
-    chrome.storage.local.get(['tubeFolio_drive_meta', 'tubeFolio_drive_auth'], (res) => {
+    chrome.storage.local.get(['tubeFolio_drive_meta'], (res) => {
       const prevMeta = (res && res.tubeFolio_drive_meta) || {};
-      const auth = (res && res.tubeFolio_drive_auth) || {};
+      // 削除や編集がDriveの古いデータで勝手に復活・上書きされないよう、ローカル更新時刻とスナップショットのみ保存する
       chrome.storage.local.set({
         tubeFolio_sync_snapshot: { updatedAt: nowIso, data: localData },
         tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
       });
-      if (!auth.connected) return;
-      if (driveSyncTimer) clearTimeout(driveSyncTimer);
-      driveSyncTimer = setTimeout(() => {
-        chrome.runtime.sendMessage({
-          action: 'DRIVE_SYNC_NOW',
-          mode: 'auto',
-          localData: collectSyncData(),
-          localUpdatedAt: nowIso,
-          interactive: false
-        }, (syncRes) => {
-          if (syncRes && syncRes.success) {
-            lastDriveAutoSyncAt = Date.now();
-            if ((syncRes.actionTaken === 'pulled' || syncRes.actionTaken === 'merged') && syncRes.data) {
-              applySyncData(syncRes.data);
-            }
-          }
-          refreshDriveSyncUI();
-        });
-      }, 2000);
+      refreshDriveSyncUI();
     });
   }
 
@@ -3904,26 +4470,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function initDriveSync() {
+    // 起動時・タブ復帰時に自動で上書きや和集合マージを行わず、ステータス表示のみ更新する
     refreshDriveSyncUI();
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
-    chrome.runtime.sendMessage({ action: 'DRIVE_GET_STATUS' }, (res) => {
-      if (chrome.runtime.lastError || !res || !res.success || !res.connected) return;
-      chrome.runtime.sendMessage({
-        action: 'DRIVE_SYNC_NOW',
-        mode: 'auto',
-        localData: collectSyncData(),
-        localUpdatedAt: (res.meta && res.meta.localUpdatedAt) || new Date().toISOString(),
-        interactive: false
-      }, (syncRes) => {
-        if (syncRes && syncRes.success) {
-          lastDriveAutoSyncAt = Date.now();
-          if ((syncRes.actionTaken === 'pulled' || syncRes.actionTaken === 'merged') && syncRes.data) {
-            applySyncData(syncRes.data);
-          }
-        }
-        refreshDriveSyncUI();
-      });
-    });
   }
 
   document.addEventListener('visibilitychange', () => {
@@ -3990,6 +4538,99 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function formatCompareDateTime(iso) {
+    if (!iso) return '未記録 / なし';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '未記録 / なし';
+    return d.toLocaleString('ja-JP', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+  function hideDriveComparePanel() {
+    const box = document.getElementById('driveSyncCompareBox');
+    if (box) box.classList.add('hidden');
+  }
+
+  function showDriveComparePanel(inspectRes) {
+    const box = document.getElementById('driveSyncCompareBox');
+    if (!box || !inspectRes) return;
+    const headlineEl = document.getElementById('driveCompareHeadline');
+    const localTimeEl = document.getElementById('driveCompareLocalTime');
+    const localCountsEl = document.getElementById('driveCompareLocalCounts');
+    const localBadgeEl = document.getElementById('driveCompareLocalBadge');
+    const remoteTimeEl = document.getElementById('driveCompareRemoteTime');
+    const remoteCountsEl = document.getElementById('driveCompareRemoteCounts');
+    const remoteBadgeEl = document.getElementById('driveCompareRemoteBadge');
+    const pullBtn = document.getElementById('driveComparePullBtn');
+
+    const localInfo = inspectRes.local || { updatedAt: null, counts: { folders: 0, bookmarks: 0, customVideos: 0 } };
+    const remoteInfo = inspectRes.remote || { exists: false, updatedAt: null, counts: { folders: 0, bookmarks: 0, customVideos: 0 } };
+
+    let msg = 'ローカルと Google Drive の更新日時は同じです。同期方向を選択してください。';
+    if (inspectRes.newerSide === 'remote') {
+      msg = 'Google Drive 側のデータが新しいです。どちらを反映するか選択してください。';
+    } else if (inspectRes.newerSide === 'local') {
+      msg = remoteInfo.exists
+        ? 'ローカル側のデータが新しいです。どちらを反映するか選択してください。'
+        : 'Google Drive 上にまだデータがありません。アップロードまたは確認してください。';
+    } else if (inspectRes.newerSide === 'both_empty') {
+      msg = 'ローカル・Google Drive ともに同期対象データがありません。';
+    }
+
+    if (headlineEl) headlineEl.textContent = msg;
+    if (localTimeEl) localTimeEl.textContent = `更新: ${formatCompareDateTime(localInfo.updatedAt)}`;
+    if (localCountsEl) {
+      const c = localInfo.counts || {};
+      localCountsEl.textContent = `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0} / 追加 ${c.customVideos || 0}`;
+    }
+    if (remoteTimeEl) {
+      remoteTimeEl.textContent = remoteInfo.exists
+        ? `更新: ${formatCompareDateTime(remoteInfo.updatedAt)}`
+        : '更新: データなし';
+    }
+    if (remoteCountsEl) {
+      const c = remoteInfo.counts || {};
+      remoteCountsEl.textContent = remoteInfo.exists
+        ? `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0} / 追加 ${c.customVideos || 0}`
+        : 'ファイル未作成または空';
+    }
+
+    if (localBadgeEl) localBadgeEl.classList.toggle('hidden', inspectRes.newerSide !== 'local');
+    if (remoteBadgeEl) remoteBadgeEl.classList.toggle('hidden', inspectRes.newerSide !== 'remote');
+    if (pullBtn) pullBtn.disabled = !remoteInfo.exists;
+
+    box.classList.remove('hidden');
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    showToast(msg);
+  }
+
+  function inspectDriveAndPrompt(interactive = true) {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    showToast('タイムスタンプを確認中...');
+    chrome.storage.local.get(['tubeFolio_drive_meta'], (storeRes) => {
+      const meta = (storeRes && storeRes.tubeFolio_drive_meta) || {};
+      chrome.runtime.sendMessage({
+        action: 'DRIVE_INSPECT',
+        localData: collectSyncData(),
+        localUpdatedAt: meta.localUpdatedAt || null,
+        interactive
+      }, (res) => {
+        if (res && res.success) {
+          showDriveComparePanel(res);
+        } else {
+          showToast(res?.error || 'タイムスタンプの確認に失敗しました');
+        }
+        refreshDriveSyncUI();
+      });
+    });
+  }
+
   const driveConnectBtn = document.getElementById('driveConnectBtn');
   if (driveConnectBtn) {
     driveConnectBtn.addEventListener('click', () => {
@@ -3998,22 +4639,24 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!cid) { showToast('先に OAuth 2.0 Client ID を入力してください'); return; }
       driveConnectBtn.disabled = true;
       chrome.runtime.sendMessage({ action: 'DRIVE_SAVE_CONFIG', clientId: cid, clientSecret: csec || undefined }, () => {
-        chrome.runtime.sendMessage({
-          action: 'DRIVE_CONNECT',
-          localData: collectSyncData(),
-          localUpdatedAt: new Date().toISOString()
-        }, (res) => {
-          driveConnectBtn.disabled = false;
-          if (res && res.success) {
-            lastDriveAutoSyncAt = Date.now();
-            if ((res.actionTaken === 'pulled' || res.actionTaken === 'merged') && res.data) {
-              applySyncData(res.data);
+        chrome.storage.local.get(['tubeFolio_drive_meta'], (storeRes) => {
+          const meta = (storeRes && storeRes.tubeFolio_drive_meta) || {};
+          chrome.runtime.sendMessage({
+            action: 'DRIVE_CONNECT',
+            localData: collectSyncData(),
+            localUpdatedAt: meta.localUpdatedAt || null
+          }, (res) => {
+            driveConnectBtn.disabled = false;
+            if (res && res.success) {
+              showToast('Google Drive と連携しました（同期方向を選択してください）');
+              if (res.inspected) {
+                showDriveComparePanel(res);
+              }
+            } else {
+              showToast(res?.error || 'Google Drive との連携に失敗しました');
             }
-            showToast('Google Drive と連携しました');
-          } else {
-            showToast(res?.error || 'Google Drive との連携に失敗しました');
-          }
-          refreshDriveSyncUI();
+            refreshDriveSyncUI();
+          });
         });
       });
     });
@@ -4022,32 +4665,57 @@ document.addEventListener('DOMContentLoaded', () => {
   function runManualDriveSync(mode, interactive = true) {
     if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
     showToast('Google Drive と同期中...');
-    chrome.runtime.sendMessage({
-      action: 'DRIVE_SYNC_NOW',
-      mode,
-      localData: collectSyncData(),
-      localUpdatedAt: new Date().toISOString(),
-      interactive
-    }, (res) => {
-      if (res && res.success) {
-        lastDriveAutoSyncAt = Date.now();
-        if ((res.actionTaken === 'pulled' || res.actionTaken === 'merged') && res.data) {
-          applySyncData(res.data);
+    chrome.storage.local.get(['tubeFolio_drive_meta'], (storeRes) => {
+      const meta = (storeRes && storeRes.tubeFolio_drive_meta) || {};
+      chrome.runtime.sendMessage({
+        action: 'DRIVE_SYNC_NOW',
+        mode,
+        localData: collectSyncData(),
+        localUpdatedAt: mode === 'push' ? new Date().toISOString() : (meta.localUpdatedAt || null),
+        interactive
+      }, (res) => {
+        if (res && res.success) {
+          lastDriveAutoSyncAt = Date.now();
+          if ((res.actionTaken === 'pulled' || res.actionTaken === 'merged') && res.data) {
+            applySyncData(res.data);
+          }
+          const msg = res.actionTaken === 'pushed' ? 'ローカルからアップロードしました'
+            : res.actionTaken === 'pulled' ? 'Drive からダウンロードして復元しました'
+            : res.actionTaken === 'merged' ? 'クラウドと統合して同期しました'
+            : 'すでに最新です';
+          showToast(msg);
+          hideDriveComparePanel();
+        } else {
+          showToast(res?.error || '同期に失敗しました');
         }
-        const msg = res.actionTaken === 'pushed' ? 'クラウドへアップロードしました'
-          : res.actionTaken === 'pulled' ? 'クラウドからデータを復元しました'
-          : res.actionTaken === 'merged' ? 'クラウドと統合して同期しました'
-          : 'すでに最新です';
-        showToast(msg);
-      } else {
-        showToast(res?.error || '同期に失敗しました');
-      }
-      refreshDriveSyncUI();
+        refreshDriveSyncUI();
+      });
     });
   }
 
   const driveSyncNowBtn = document.getElementById('driveSyncNowBtn');
-  if (driveSyncNowBtn) driveSyncNowBtn.addEventListener('click', () => runManualDriveSync('auto', true));
+  if (driveSyncNowBtn) driveSyncNowBtn.addEventListener('click', () => inspectDriveAndPrompt(true));
+
+  const driveComparePullBtn = document.getElementById('driveComparePullBtn');
+  if (driveComparePullBtn) {
+    driveComparePullBtn.addEventListener('click', () => {
+      if (!window.confirm('Google Drive のデータでローカル（フォルダ・ブックマーク・追加動画）を更新しますか？')) return;
+      runManualDriveSync('pull', true);
+    });
+  }
+
+  const driveComparePushBtn = document.getElementById('driveComparePushBtn');
+  if (driveComparePushBtn) {
+    driveComparePushBtn.addEventListener('click', () => {
+      if (!window.confirm('ローカルのデータで Google Drive 上のデータを上書きしますか？')) return;
+      runManualDriveSync('push', true);
+    });
+  }
+
+  const driveCompareCancelBtn = document.getElementById('driveCompareCancelBtn');
+  if (driveCompareCancelBtn) {
+    driveCompareCancelBtn.addEventListener('click', hideDriveComparePanel);
+  }
 
   const drivePullBtn = document.getElementById('drivePullBtn');
   if (drivePullBtn) {
@@ -4072,6 +4740,344 @@ document.addEventListener('DOMContentLoaded', () => {
       chrome.runtime.sendMessage({ action: 'DRIVE_DISCONNECT' }, () => {
         showToast('Google Drive との連携を解除しました');
         refreshDriveSyncUI();
+      });
+    });
+  }
+
+  // =================================================================
+  // 18. YouTube 再生リスト（ナビドロップダウン / 一覧画面 / 三点リーダー保存）
+  // =================================================================
+  const playlistNavDropdown = document.getElementById('playlistNavDropdown');
+  const playlistNavList = document.getElementById('playlistNavList');
+  const playlistNavReloadBtn = document.getElementById('playlistNavReloadBtn');
+  const viewPlaylist = document.getElementById('viewPlaylist');
+  const videoPlaylistMenu = document.getElementById('videoPlaylistMenu');
+
+  let ytPlaylists = [];
+  let ytPlaylistsLoaded = false;
+  let ytPlaylistsLoading = false;
+  let isPlaylistLibraryCollapsed = false;
+  let isPlaylistPageActive = false;
+  let selectedPlaylistId = null;
+  let selectedPlaylistTitle = '';
+  let playlistVideos = [];
+
+  // 起動時にキャッシュ済みチャンネル一覧を読み込み、ホームのフォルダ名表示に反映する
+  if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.get(['tubeFolio_subscribed_channels'], (res) => {
+      if (res && Array.isArray(res.tubeFolio_subscribed_channels) && res.tubeFolio_subscribed_channels.length > 0) {
+        if (!Array.isArray(subscribedChannels) || subscribedChannels.length === 0) {
+          subscribedChannels = res.tubeFolio_subscribed_channels;
+          if (typeof renderAllViews === 'function') renderAllViews();
+        }
+      }
+    });
+  }
+
+  function renderPlaylistNavDropdown() {
+    if (!playlistNavList) return;
+    if (ytPlaylistsLoading && ytPlaylists.length === 0) {
+      playlistNavList.innerHTML = '<div class="py-6 text-center text-[11px] text-lenval-muted dark:text-stone-400">読み込み中...</div>';
+      return;
+    }
+    if (ytPlaylists.length === 0) {
+      playlistNavList.innerHTML = '<div class="py-6 text-center text-[11px] text-lenval-muted dark:text-stone-400">再生リストが見つかりません</div>';
+      return;
+    }
+
+    const ownList = ytPlaylists.filter(p => !p.isSaved);
+    const savedList = ytPlaylists.filter(p => p.isSaved);
+
+    const rowHtml = (p, indent = false) => {
+      const active = isPlaylistPageActive && selectedPlaylistId === p.id;
+      return `<button type="button" data-playlist-id="${escapeHtml(p.id)}" data-playlist-title="${escapeHtml(p.title)}" class="w-full flex items-center gap-2 ${indent ? 'pl-6 pr-2.5' : 'px-2.5'} py-1.5 rounded-xl text-xs hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer ${active ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium' : ''}">
+        <i data-lucide="list-video" class="w-3.5 h-3.5 flex-shrink-0 text-lenval-muted dark:text-stone-400"></i>
+        <span class="flex-1 text-left truncate">${escapeHtml(p.title)}</span>
+        ${p.videoCountText ? `<span class="text-[10px] text-lenval-muted dark:text-stone-500 font-mono flex-shrink-0">${escapeHtml(p.videoCountText)}</span>` : ''}
+      </button>`;
+    };
+
+    let html = ownList.map(p => rowHtml(p, false)).join('');
+    if (savedList.length > 0) {
+      html += `
+        <div class="pt-1 mt-1 border-t border-stone-100 dark:border-stone-800">
+          <button type="button" data-playlist-lib-toggle="1" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer">
+            <i data-lucide="${isPlaylistLibraryCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5 text-lenval-muted flex-shrink-0"></i>
+            <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-500 flex-shrink-0"></i>
+            <span class="flex-1 text-left truncate">ライブラリ</span>
+            <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${savedList.length}</span>
+          </button>
+          ${isPlaylistLibraryCollapsed ? '' : `<div class="space-y-0.5 mt-0.5">${savedList.map(p => rowHtml(p, true)).join('')}</div>`}
+        </div>
+      `;
+    }
+    playlistNavList.innerHTML = html;
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function loadYouTubePlaylists(force = false) {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    ytPlaylistsLoading = true;
+    renderPlaylistNavDropdown();
+    chrome.runtime.sendMessage({ action: 'FETCH_YOUTUBE_PLAYLISTS', force }, (res) => {
+      ytPlaylistsLoading = false;
+      if (res && res.success && Array.isArray(res.playlists)) {
+        ytPlaylists = res.playlists;
+        ytPlaylistsLoaded = true;
+      } else if (res && res.error) {
+        showToast(res.error);
+      }
+      renderPlaylistNavDropdown();
+    });
+  }
+
+  function togglePlaylistNavDropdown(forceState) {
+    if (!playlistNavDropdown) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : playlistNavDropdown.classList.contains('hidden');
+    playlistNavDropdown.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      renderPlaylistNavDropdown();
+      if (!ytPlaylistsLoaded && !ytPlaylistsLoading) {
+        loadYouTubePlaylists(false);
+      }
+    }
+  }
+
+  function showPlaylistPage(show) {
+    isPlaylistPageActive = !!show;
+    if (viewPlaylist) viewPlaylist.classList.toggle('hidden', !show);
+    const homeFilterBarEl = document.getElementById('homeFilterBar');
+    if (show) {
+      if (isFolderPageActive) showFolderPage(false);
+      if (homeFilterBarEl) homeFilterBarEl.classList.add('hidden');
+      if (viewCinematic) viewCinematic.classList.add('hidden');
+      if (viewLibrary) viewLibrary.classList.add('hidden');
+      if (feedLoadMoreSentinel) feedLoadMoreSentinel.classList.add('hidden');
+    } else {
+      if (homeFilterBarEl) homeFilterBarEl.classList.remove('hidden');
+    }
+  }
+
+  function renderPlaylistVideos() {
+    const grid = document.getElementById('playlistVideoGrid');
+    const countEl = document.getElementById('playlistVideoCount');
+    const statusEl = document.getElementById('playlistStatus');
+    if (countEl) countEl.textContent = `${playlistVideos.length} 動画`;
+    if (!grid) return;
+    grid.innerHTML = '';
+    if (playlistVideos.length === 0) {
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = 'この再生リストには動画がありません。';
+      }
+      return;
+    }
+    if (statusEl) statusEl.classList.add('hidden');
+    const colsClass = typeof getVideoGridColsClass === 'function' ? getVideoGridColsClass() : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+    const wrap = document.createElement('div');
+    wrap.className = `grid ${colsClass} gap-x-4 gap-y-8`;
+    playlistVideos.forEach((v, idx) => {
+      wrap.appendChild(createYouTubeVideoCard(v, idx));
+    });
+    grid.appendChild(wrap);
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function openPlaylistPage(playlistId, title) {
+    if (!playlistId) return;
+    selectedPlaylistId = playlistId;
+    selectedPlaylistTitle = title || '再生リスト';
+    showPlaylistPage(true);
+    navLinks.forEach(l => {
+      const isPl = l.getAttribute('data-nav-type') === 'playlist';
+      l.classList.toggle('font-bold', isPl);
+      l.classList.toggle('text-black', isPl);
+      l.classList.toggle('dark:text-white', isPl);
+      l.classList.toggle('text-lenval-dark/90', !isPl);
+      l.classList.toggle('dark:text-stone-200', !isPl);
+    });
+    const nameEl = document.getElementById('playlistDetailName');
+    if (nameEl) nameEl.textContent = selectedPlaylistTitle;
+    const statusEl = document.getElementById('playlistStatus');
+    const grid = document.getElementById('playlistVideoGrid');
+    if (grid) grid.innerHTML = '';
+    if (statusEl) {
+      statusEl.classList.remove('hidden');
+      statusEl.innerHTML = '<span class="inline-flex items-center gap-2"><span class="w-4 h-4 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></span>動画を読み込み中...</span>';
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    chrome.runtime.sendMessage({ action: 'FETCH_PLAYLIST_VIDEOS', playlistId }, (res) => {
+      if (res && res.success) {
+        if (res.title && nameEl) nameEl.textContent = res.title;
+        playlistVideos = Array.isArray(res.videos) ? res.videos : [];
+        renderPlaylistVideos();
+      } else {
+        if (statusEl) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = (res && res.error) || '再生リストの読み込みに失敗しました';
+        }
+      }
+    });
+  }
+
+  if (playlistNavReloadBtn) {
+    playlistNavReloadBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      loadYouTubePlaylists(true);
+    });
+  }
+
+  if (playlistNavList) {
+    playlistNavList.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const libToggle = e.target.closest('[data-playlist-lib-toggle]');
+      if (libToggle) {
+        isPlaylistLibraryCollapsed = !isPlaylistLibraryCollapsed;
+        renderPlaylistNavDropdown();
+        return;
+      }
+      const item = e.target.closest('[data-playlist-id]');
+      if (item) {
+        const pid = item.getAttribute('data-playlist-id');
+        const ptitle = item.getAttribute('data-playlist-title') || '再生リスト';
+        togglePlaylistNavDropdown(false);
+        openPlaylistPage(pid, ptitle);
+      }
+    });
+  }
+
+  const playlistRefreshBtn = document.getElementById('playlistRefreshBtn');
+  if (playlistRefreshBtn) {
+    playlistRefreshBtn.addEventListener('click', () => {
+      if (selectedPlaylistId) openPlaylistPage(selectedPlaylistId, selectedPlaylistTitle);
+    });
+  }
+
+  const playlistPlayAllBtn = document.getElementById('playlistPlayAllBtn');
+  if (playlistPlayAllBtn) {
+    playlistPlayAllBtn.addEventListener('click', () => {
+      if (!playlistVideos.length) { showToast('再生できる動画がありません'); return; }
+      if (currentPlaybackMode === 'youtube_tab' && playlistVideos.length > 1 && selectedPlaylistId) {
+        window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(playlistVideos[0].id)}&list=${encodeURIComponent(selectedPlaylistId)}`, '_blank', 'noopener,noreferrer');
+      } else {
+        playVideo(playlistVideos[0]);
+      }
+    });
+  }
+
+  // ---- 三点リーダー（再生リストチェック登録メニュー） ----
+  let currentPlaylistMenuVideoId = null;
+
+  function closeVideoPlaylistMenu() {
+    if (videoPlaylistMenu) videoPlaylistMenu.classList.add('hidden');
+    currentPlaylistMenuVideoId = null;
+  }
+
+  function renderVideoPlaylistMenu(videoId, options) {
+    if (!videoPlaylistMenu) return;
+    if (!options) {
+      videoPlaylistMenu.innerHTML = '<div class="py-4 text-center text-[11px] text-lenval-muted dark:text-stone-400"><span class="inline-flex items-center gap-2"><span class="w-3.5 h-3.5 border-2 border-stone-400 border-t-transparent rounded-full animate-spin"></span>再生リストを取得中...</span></div>';
+      return;
+    }
+    if (options.length === 0) {
+      videoPlaylistMenu.innerHTML = '<div class="py-4 text-center text-[11px] text-lenval-muted dark:text-stone-400">再生リストが見つかりません</div>';
+      return;
+    }
+    videoPlaylistMenu.innerHTML = `
+      <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-lenval-muted dark:text-stone-400 border-b border-lenval-border/60 dark:border-stone-800 mb-1">再生リストに保存</div>
+      <div class="max-h-[240px] overflow-y-auto space-y-0.5">
+        ${options.map(opt => `
+          <button type="button" data-pl-option="${escapeHtml(opt.id)}" data-pl-title="${escapeHtml(opt.title)}" data-pl-contains="${opt.contains ? '1' : '0'}" class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer text-left">
+            <span class="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${opt.contains ? 'bg-blue-600 border-blue-600 text-white' : 'border-stone-400 dark:border-stone-600'}">
+              ${opt.contains ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+            </span>
+            <span class="flex-1 truncate text-xs">${escapeHtml(opt.title)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function openVideoPlaylistMenu(videoId, anchorBtn) {
+    if (!videoPlaylistMenu || !videoId) return;
+    currentPlaylistMenuVideoId = videoId;
+    renderVideoPlaylistMenu(videoId, null);
+    videoPlaylistMenu.classList.remove('hidden');
+
+    const rect = anchorBtn.getBoundingClientRect();
+    const menuW = videoPlaylistMenu.offsetWidth || 260;
+    const menuH = 240;
+    let left = rect.right - menuW;
+    let top = rect.bottom + 6;
+    if (left < 12) left = 12;
+    if (left + menuW > window.innerWidth - 12) left = window.innerWidth - menuW - 12;
+    if (top + menuH > window.innerHeight - 12) top = Math.max(12, rect.top - menuH - 6);
+    videoPlaylistMenu.style.left = `${left}px`;
+    videoPlaylistMenu.style.top = `${top}px`;
+
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    chrome.runtime.sendMessage({ action: 'GET_VIDEO_PLAYLIST_STATUS', videoId }, (res) => {
+      if (currentPlaylistMenuVideoId !== videoId) return;
+      if (res && res.success) {
+        renderVideoPlaylistMenu(videoId, res.options || []);
+      } else {
+        videoPlaylistMenu.innerHTML = `<div class="py-3 px-2 text-center text-[11px] text-red-500">${escapeHtml((res && res.error) || '取得に失敗しました')}</div>`;
+      }
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const plBtn = e.target.closest('[data-action="playlist-menu"]');
+    if (plBtn) {
+      e.stopPropagation();
+      const vid = plBtn.getAttribute('data-video-id');
+      if (currentPlaylistMenuVideoId === vid && videoPlaylistMenu && !videoPlaylistMenu.classList.contains('hidden')) {
+        closeVideoPlaylistMenu();
+      } else {
+        openVideoPlaylistMenu(vid, plBtn);
+      }
+      return;
+    }
+    if (videoPlaylistMenu && !videoPlaylistMenu.contains(e.target)) {
+      closeVideoPlaylistMenu();
+    }
+    if (playlistNavDropdown && !playlistNavDropdown.contains(e.target) && !e.target.closest('[data-nav-type="playlist"]')) {
+      togglePlaylistNavDropdown(false);
+    }
+  });
+
+  if (videoPlaylistMenu) {
+    videoPlaylistMenu.addEventListener('click', (e) => {
+      const optBtn = e.target.closest('[data-pl-option]');
+      if (!optBtn || !currentPlaylistMenuVideoId) return;
+      e.stopPropagation();
+      const pid = optBtn.getAttribute('data-pl-option');
+      const ptitle = optBtn.getAttribute('data-pl-title') || '';
+      const wasContains = optBtn.getAttribute('data-pl-contains') === '1';
+      const nextAdd = !wasContains;
+      optBtn.disabled = true;
+      chrome.runtime.sendMessage({
+        action: 'TOGGLE_VIDEO_IN_PLAYLIST',
+        playlistId: pid,
+        videoId: currentPlaylistMenuVideoId,
+        add: nextAdd
+      }, (res) => {
+        optBtn.disabled = false;
+        if (res && res.success) {
+          optBtn.setAttribute('data-pl-contains', nextAdd ? '1' : '0');
+          const box = optBtn.querySelector('span:first-child');
+          if (box) {
+            box.className = `w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${nextAdd ? 'bg-blue-600 border-blue-600 text-white' : 'border-stone-400 dark:border-stone-600'}`;
+            box.innerHTML = nextAdd ? '<i data-lucide="check" class="w-3 h-3"></i>' : '';
+            if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+          }
+          showToast(nextAdd ? `「${ptitle}」に追加しました` : `「${ptitle}」から削除しました`);
+        } else {
+          showToast((res && res.error) || '再生リストの更新に失敗しました');
+        }
       });
     });
   }
