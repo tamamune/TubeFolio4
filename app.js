@@ -1466,6 +1466,7 @@ document.addEventListener('DOMContentLoaded', () => {
     card.innerHTML = `
       <div class="yt-thumb-wrap ${subLineClass} relative aspect-video w-full">
         <img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}"
+             loading="lazy"
              data-fallback="${FALLBACK_THUMB}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
@@ -1680,9 +1681,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (sIdx < shortVideos.length) {
-        const shelfChunk = shortVideos.slice(sIdx, sIdx + shortsShelfSize);
-        streamContainer.appendChild(createShortsShelfElement(shelfChunk, shelfIndex++));
-        sIdx += shelfChunk.length;
+        const remainingShorts = shortVideos.length - sIdx;
+        if (remainingShorts >= shortsShelfSize || nIdx >= normalVideos.length) {
+          const takeCount = remainingShorts >= shortsShelfSize
+            ? (remainingShorts < shortsShelfSize * 2 ? remainingShorts : shortsShelfSize)
+            : remainingShorts;
+          const shelfChunk = shortVideos.slice(sIdx, sIdx + takeCount);
+          streamContainer.appendChild(createShortsShelfElement(shelfChunk, shelfIndex++));
+          sIdx += shelfChunk.length;
+        }
       }
     }
 
@@ -2190,6 +2197,23 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
+  /**
+   * 設定中の「後で見る」先再生リストの動画ID一覧を取得し、quickSavedVideoIds と UI を同期する
+   */
+  function syncQuickSavePlaylistVideoIds() {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    const targetPid = quickSavePlaylistId || 'WL';
+    chrome.runtime.sendMessage({ action: 'FETCH_PLAYLIST_VIDEOS', playlistId: targetPid }, (res) => {
+      if (!res || !res.success || !Array.isArray(res.videos)) return;
+      if ((quickSavePlaylistId || 'WL') !== targetPid) return;
+      quickSavedVideoIds.clear();
+      res.videos.forEach(v => {
+        if (v && v.id) quickSavedVideoIds.add(v.id);
+      });
+      updateQuickSaveButtonsUI();
+    });
+  }
+
   if (settingsQuickSavePlaylistSelect) {
     settingsQuickSavePlaylistSelect.addEventListener('change', (e) => {
       const nextId = e.target.value || 'WL';
@@ -2209,6 +2233,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }).catch(() => {});
       }
       updateQuickSaveButtonsUI();
+      syncQuickSavePlaylistVideoIds();
       showToast(`保存先を「${nextTitle}」に変更しました`);
     });
   }
@@ -5310,6 +5335,7 @@ document.addEventListener('DOMContentLoaded', () => {
         populateQuickSavePlaylistSelect();
         updateQuickSaveButtonsUI();
       }
+      syncQuickSavePlaylistVideoIds();
     });
   }
 
@@ -6537,6 +6563,58 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  /**
+   * 動画グリッドの列数に応じた Tailwind CSS クラスを返す
+   */
+  function getVideoGridColsClass() {
+    const colsSel = document.getElementById('videoGridColsSelect');
+    const cols = colsSel ? parseInt(colsSel.value, 10) : 4;
+    switch (cols) {
+      case 2: return 'grid-cols-1 sm:grid-cols-2';
+      case 3: return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+      case 5: return 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5';
+      case 6: return 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6';
+      default: return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+    }
+  }
+
+  /**
+   * ショート動画グリッドの列数に応じた Tailwind CSS クラスを返す
+   */
+  function getShortsGridColsClass() {
+    const colsSel = document.getElementById('shortsGridColsSelect');
+    const cols = colsSel ? parseInt(colsSel.value, 10) : 7;
+    switch (cols) {
+      case 4: return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
+      case 5: return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5';
+      case 6: return 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-6';
+      case 8: return 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8';
+      default: return 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7';
+    }
+  }
+
+  /**
+   * 通常動画とショート動画をそれぞれのカード形式（16:9 / 9:16縦長）でコンテナに描画する
+   */
+  function appendMixedVideoGrids(container, items) {
+    const normalItems = items.filter(v => !isShortVideo(v));
+    const shortItems = items.filter(v => isShortVideo(v));
+
+    if (normalItems.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = `yt-normal-grid grid ${getVideoGridColsClass()} gap-x-4 gap-y-8`;
+      normalItems.forEach((v, idx) => grid.appendChild(createYouTubeVideoCard(v, idx)));
+      container.appendChild(grid);
+    }
+
+    if (shortItems.length > 0) {
+      const sGrid = document.createElement('div');
+      sGrid.className = `yt-shorts-grid grid ${getShortsGridColsClass()} gap-4`;
+      shortItems.forEach(v => sGrid.appendChild(createShortVerticalCard(v)));
+      container.appendChild(sGrid);
+    }
+  }
+
   function renderHomeOverrideView() {
     const streamContainer = document.getElementById('gridFeedStream');
     const statusBox = document.getElementById('gridLoadingOrEmpty');
@@ -6563,10 +6641,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (statusBox) statusBox.classList.add('hidden');
-      const grid = document.createElement('div');
-      grid.className = `yt-normal-grid grid ${getVideoGridColsClass()} gap-x-4 gap-y-8`;
-      filtered.forEach((v, idx) => grid.appendChild(createYouTubeVideoCard(v, idx)));
-      streamContainer.appendChild(grid);
+      appendMixedVideoGrids(streamContainer, filtered);
     } else if (homeFeedOverrideMode === 'subscriptions_by_date') {
       const filtered = filterVideosBySearchMenu(homeSubsFeedVideos);
       if (statusText) statusText.textContent = `登録チャンネルの新着一覧 (${filtered.length} 本)`;
@@ -6601,21 +6676,103 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
 
-      const colsClass = getVideoGridColsClass();
-      const appendGroupSection = (title, items) => {
+      const expandedDateGroups = new Set();
+      const appendGroupSection = (title, items, defaultOpen = false) => {
         if (!items || items.length === 0) return;
         const sec = document.createElement('section');
         sec.className = 'space-y-4 pb-6 border-b border-lenval-border/60 dark:border-stone-800/80';
-        sec.innerHTML = `<div class="flex items-center gap-2.5"><h2 class="text-base font-bold tracking-tight text-lenval-dark dark:text-stone-100">${escapeHtml(title)}</h2><span class="text-xs font-mono px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 text-lenval-muted dark:text-stone-300">${items.length}本</span></div>`;
-        const grid = document.createElement('div');
-        grid.className = `yt-normal-grid grid ${colsClass} gap-x-4 gap-y-8`;
-        items.forEach((v, idx) => grid.appendChild(createYouTubeVideoCard(v, idx)));
-        sec.appendChild(grid);
+        let isOpen = defaultOpen || expandedDateGroups.has(title);
+
+        const headerBtn = document.createElement('button');
+        headerBtn.type = 'button';
+        headerBtn.className = 'flex items-center gap-2.5 w-full text-left cursor-pointer group';
+        const renderHeader = () => {
+          headerBtn.innerHTML = `<i data-lucide="${isOpen ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4 text-lenval-muted dark:text-stone-400"></i><h2 class="text-base font-bold tracking-tight text-lenval-dark dark:text-stone-100 group-hover:underline">${escapeHtml(title)}</h2><span class="text-xs font-mono px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 text-lenval-muted dark:text-stone-300">${items.length}本</span>`;
+        };
+        renderHeader();
+
+        const bodyWrap = document.createElement('div');
+        bodyWrap.className = isOpen ? 'space-y-4' : 'hidden space-y-4';
+        let rendered = false;
+        if (isOpen) {
+          appendMixedVideoGrids(bodyWrap, items);
+          rendered = true;
+        }
+
+        headerBtn.addEventListener('click', () => {
+          isOpen = !isOpen;
+          if (isOpen) {
+            expandedDateGroups.add(title);
+            if (!rendered) {
+              appendMixedVideoGrids(bodyWrap, items);
+              rendered = true;
+              if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+            }
+            bodyWrap.classList.remove('hidden');
+          } else {
+            expandedDateGroups.delete(title);
+            bodyWrap.classList.add('hidden');
+          }
+          renderHeader();
+          if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+        });
+
+        sec.appendChild(headerBtn);
+        sec.appendChild(bodyWrap);
         streamContainer.appendChild(sec);
       };
 
-      recentKeys.forEach(k => appendGroupSection(k, groups.get(k)));
-      appendGroupSection('それ以前（残り）', olderList);
+      const expandAll = filtered.length <= 40;
+      recentKeys.forEach((k, idx) => {
+        const label = idx === 0 ? `${k}（今日）` : (idx === 1 ? `${k}（昨日）` : k);
+        appendGroupSection(label, groups.get(k), expandAll || idx === 0);
+      });
+      appendGroupSection('それ以前（残り）', olderList, expandAll);
+
+      if (window.__homeSubsNextToken) {
+        const moreWrap = document.createElement('div');
+        moreWrap.className = 'pt-2 pb-6 flex justify-center';
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'px-5 py-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer';
+        moreBtn.textContent = window.__homeSubsLoadingMore ? '読み込み中...' : 'さらに読み込む（続き・過去の日付）';
+        moreBtn.disabled = !!window.__homeSubsLoadingMore;
+        moreBtn.addEventListener('click', () => {
+          if (window.__homeSubsLoadingMore || !window.__homeSubsNextToken) return;
+          window.__homeSubsLoadingMore = true;
+          moreBtn.disabled = true;
+          moreBtn.textContent = '読み込み中...';
+          chrome.runtime.sendMessage({
+            action: 'FETCH_SUBSCRIPTIONS_FEED',
+            continuation: window.__homeSubsNextToken
+          }, (res) => {
+            window.__homeSubsLoadingMore = false;
+            if (!res || !res.success) {
+              showToast((res && res.error) || '続きの読み込みに失敗しました');
+              renderHomeOverrideView();
+              return;
+            }
+            const added = Array.isArray(res.videos) ? res.videos : [];
+            const existingIds = new Set(homeSubsFeedVideos.map(v => v && v.id).filter(Boolean));
+            let addedCount = 0;
+            added.forEach(v => {
+              if (v && v.id && !existingIds.has(v.id)) {
+                existingIds.add(v.id);
+                homeSubsFeedVideos.push(v);
+                addedCount++;
+              }
+            });
+            const prevTok = window.__homeSubsNextToken;
+            window.__homeSubsNextToken = (res.nextToken && res.nextToken !== prevTok) ? res.nextToken : null;
+            if (addedCount === 0 && !window.__homeSubsNextToken) {
+              showToast('これ以上読み込める動画はありません');
+            }
+            renderHomeOverrideView();
+          });
+        });
+        moreWrap.appendChild(moreBtn);
+        streamContainer.appendChild(moreWrap);
+      }
     }
 
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
@@ -6654,9 +6811,37 @@ document.addEventListener('DOMContentLoaded', () => {
       if (statusText) statusText.textContent = '登録チャンネルの新着一覧を取得中...';
       if (streamContainer) streamContainer.innerHTML = '<div class="py-16 text-center text-xs text-lenval-muted">読み込み中...</div>';
       addAppLog('user', '登録チャンネル日付別一覧を表示');
+      window.__homeSubsNextToken = null;
+      window.__homeSubsLoadingMore = false;
+      const autoLoadMoreSubs = (remainingPages) => {
+        if (remainingPages <= 0 || homeFeedOverrideMode !== 'subscriptions_by_date' || !window.__homeSubsNextToken || window.__homeSubsLoadingMore) return;
+        chrome.runtime.sendMessage({
+          action: 'FETCH_SUBSCRIPTIONS_FEED',
+          continuation: window.__homeSubsNextToken
+        }, (moreRes) => {
+          if (homeFeedOverrideMode !== 'subscriptions_by_date') return;
+          const added = (moreRes && moreRes.success && Array.isArray(moreRes.videos)) ? moreRes.videos : [];
+          const existingIds = new Set(homeSubsFeedVideos.map(v => v && v.id).filter(Boolean));
+          added.forEach(v => {
+            if (v && v.id && !existingIds.has(v.id)) {
+              existingIds.add(v.id);
+              homeSubsFeedVideos.push(v);
+            }
+          });
+          const prevTok = window.__homeSubsNextToken;
+          window.__homeSubsNextToken = (moreRes && moreRes.nextToken && moreRes.nextToken !== prevTok) ? moreRes.nextToken : null;
+          renderHomeOverrideView();
+          if (window.__homeSubsNextToken && remainingPages > 1) {
+            autoLoadMoreSubs(remainingPages - 1);
+          }
+        });
+      };
+
       chrome.runtime.sendMessage({ action: 'FETCH_SUBSCRIPTIONS_FEED' }, (res) => {
         homeSubsFeedVideos = (res && res.success && Array.isArray(res.videos)) ? res.videos : [];
+        window.__homeSubsNextToken = (res && res.nextToken) || null;
         renderHomeOverrideView();
+        autoLoadMoreSubs(15);
       });
     }
   }

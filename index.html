@@ -153,6 +153,8 @@
     /* スクロール時に確実に画面外へ隠す専用クラス */
     #tubeToolbar.toolbar-hidden {
       transform: translateY(-120%) !important;
+      border-bottom-color: transparent !important;
+      box-shadow: none !important;
     }
     #tubeToolbar.toolbar-scrolled {
       top: 0 !important;
@@ -160,12 +162,12 @@
       background-color: rgba(250, 248, 245, 0.90);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid rgba(232, 226, 217, 0.9);
+      border-bottom: none !important;
       box-shadow: 0 4px 20px -2px rgba(28, 25, 23, 0.06);
     }
     html.dark #tubeToolbar.toolbar-scrolled {
       background-color: rgba(14, 14, 16, 0.90);
-      border-bottom: 1px solid rgba(39, 39, 42, 0.9);
+      border-bottom: none !important;
       box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.45);
     }
   

@@ -84,7 +84,7 @@ function openOrRefreshTubeFolioTab() {
 // =================================================================
 function extractPublishedFromParts(parts) {
   if (!Array.isArray(parts)) return '';
-  const timeRegex = /(?:\d+\s*(?:秒|分|時間|日|週間|か月|ヶ月|年)前|\d+\s*(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s*ago|ライブ|LIVE|配信中|視聴中|watching|ストリーム配信|Streamed)/i;
+  const timeRegex = /(?:\d+\s*(?:秒|分|時間|日|週間|か月|ヶ月|年)前|\d+\s*(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s*ago|\d{4}[/.-]\d{1,2}[/.-]\d{1,2}|ライブ|LIVE|配信中|視聴中|watching|ストリーム配信|Streamed|公開予定|プレミア公開|Scheduled|Premieres|今日|昨日|today|yesterday)/i;
   for (const p of parts) {
     if (typeof p !== 'string') continue;
     const cleaned = p.replace(/\s+/g, ' ').trim();
@@ -143,7 +143,7 @@ function extractContinuationTokenFromYtData(rootObj) {
   // 2. ホーム初回レスポンス (richGridRenderer.contents)
   let found = null;
   function walk(node, depth = 0) {
-    if (!node || typeof node !== 'object' || found || depth > 14) return;
+    if (!node || typeof node !== 'object' || found || depth > 30) return;
     if (node.richGridRenderer && Array.isArray(node.richGridRenderer.contents)) {
       const tok = findTokenInItems(node.richGridRenderer.contents);
       if (tok) {
@@ -153,7 +153,11 @@ function extractContinuationTokenFromYtData(rootObj) {
     }
     if (node.continuationItemRenderer) {
       const ep = node.continuationItemRenderer.continuationEndpoint;
-      const tok = ep && ep.continuationCommand && ep.continuationCommand.token;
+      const tok =
+        (ep && ep.continuationCommand && ep.continuationCommand.token) ||
+        (ep && ep.commandExecutorCommand && Array.isArray(ep.commandExecutorCommand.commands) &&
+          ep.commandExecutorCommand.commands.map(c => c.continuationCommand && c.continuationCommand.token).find(Boolean)) ||
+        null;
       if (tok) {
         found = tok;
         return;
@@ -280,13 +284,17 @@ function extractChipsFromYtData(rootObj) {
   return result;
 }
 
-function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recommended') {
+function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recommended', options = {}) {
   const normalVideos = [];
   const shortVideos = [];
   const seenIds = new Set();
   const isShortsFeed = /ショート|shorts/i.test(defaultCategory || '');
-  const maxNormal = isShortsFeed ? 0 : Math.min(32, limit);
-  const maxShorts = isShortsFeed ? limit : 15;
+  const maxNormal = typeof options.maxNormal === 'number'
+    ? options.maxNormal
+    : (isShortsFeed ? 0 : (limit > 48 ? limit : Math.min(32, limit)));
+  const maxShorts = typeof options.maxShorts === 'number'
+    ? options.maxShorts
+    : (isShortsFeed ? limit : (limit > 48 ? Math.min(60, Math.ceil(limit / 2)) : 15));
 
   function isDone() {
     return normalVideos.length >= maxNormal && shortVideos.length >= maxShorts;
@@ -477,9 +485,9 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
       }
     }
 
-    // 旧UI: videoRenderer
-    if (obj.videoRenderer && obj.videoRenderer.videoId && normalVideos.length < maxNormal) {
-      const vr = obj.videoRenderer;
+    // 旧UI: videoRenderer / gridVideoRenderer
+    const vr = obj.videoRenderer || obj.gridVideoRenderer;
+    if (vr && vr.videoId && normalVideos.length < maxNormal) {
       const vid = vr.videoId;
       let title = '';
       if (vr.title) {
@@ -514,6 +522,14 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
           vr.channelThumbnailSupportedRenderers.channelThumbnailWithLinkRenderer.thumbnail.thumbnails[0].url) ||
         '';
 
+      const hasLiveBadge = Array.isArray(vr.badges) && vr.badges.some(b => {
+        const m = b && b.metadataBadgeRenderer;
+        return m && (m.style === 'BADGE_STYLE_TYPE_LIVE_NOW' || /ライブ|LIVE/i.test(m.label || ''));
+      });
+      const isLive = hasLiveBadge || /ライブ|LIVE|配信中|視聴中|watching/i.test(`${dur} ${publishedText} ${viewsText}`);
+      const rawStart = vr.upcomingEventData && vr.upcomingEventData.startTime ? Number(vr.upcomingEventData.startTime) * 1000 : null;
+      const upcomingStartTime = rawStart && !isNaN(rawStart) ? rawStart : null;
+
       if (vid && title && !seenIds.has(vid)) {
         seenIds.add(vid);
         normalVideos.push({
@@ -527,7 +543,9 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
           thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
           category: defaultCategory,
           isRecommended: true,
-          isShort: false
+          isShort: false,
+          isLive,
+          upcomingStartTime
         });
       }
     }
@@ -1426,11 +1444,13 @@ async function fetchChannelVideos(channelId, channelTitle) {
 // 相対日時文字列や絶対日付文字列を推定タイムスタンプ（ms）に変換
 function parsePublishedTextToTimestamp(publishedText, nowMs = Date.now()) {
   if (!publishedText || typeof publishedText !== 'string') return null;
-  const txt = publishedText.trim();
+  const txt = publishedText.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)).trim();
   if (!txt) return null;
   if (/(?:ライブ|LIVE|配信中|視聴中|watching)/i.test(txt) && !/(?:前|ago)/i.test(txt)) {
     return nowMs;
   }
+  if (/(?:今日|today)/i.test(txt)) return nowMs;
+  if (/(?:昨日|yesterday)/i.test(txt)) return nowMs - 86400000;
   const secM = txt.match(/(\d+)\s*(?:秒前|seconds?\s*ago)/i);
   if (secM) return nowMs - parseInt(secM[1], 10) * 1000;
   const minM = txt.match(/(\d+)\s*(?:分前|minutes?\s*ago)/i);
@@ -1448,7 +1468,7 @@ function parsePublishedTextToTimestamp(publishedText, nowMs = Date.now()) {
 
   const absM = txt.match(/(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})/);
   if (absM) {
-    const t = Date.UTC(parseInt(absM[1], 10), parseInt(absM[2], 10) - 1, parseInt(absM[3], 10));
+    const t = new Date(parseInt(absM[1], 10), parseInt(absM[2], 10) - 1, parseInt(absM[3], 10)).getTime();
     if (!isNaN(t)) return t;
   }
   return null;
@@ -1899,6 +1919,18 @@ async function fetchYouTubePlaylists(force = false) {
     }
   }
 
+  if (!seen.has('WL')) {
+    playlists.unshift({
+      id: 'WL',
+      title: '後で見る',
+      thumbnail: '',
+      videoCountText: '',
+      ownerText: '',
+      isSaved: false,
+      isSystem: true
+    });
+  }
+
   await chrome.storage.local.set({ tubeFolio_yt_playlists_cache: { fetchedAt: Date.now(), playlists } }).catch(() => {});
   return playlists;
 }
@@ -1923,35 +1955,51 @@ async function fetchPlaylistVideos(playlistId) {
 
   const videos = [];
   const seen = new Set();
-  const walk = (node) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (node.playlistVideoRenderer) {
-      const r = node.playlistVideoRenderer;
-      const id = r.videoId;
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        const thumbs = r.thumbnail?.thumbnails || [];
-        const chRun = Array.isArray(r.shortBylineText?.runs) ? r.shortBylineText.runs[0] : null;
-        const infoRuns = Array.isArray(r.videoInfo?.runs) ? r.videoInfo.runs : [];
-        const viewsText = infoRuns[0]?.text || '';
-        const publishedText = infoRuns[2]?.text || '';
-        videos.push({
-          id,
-          title: pickText(r.title) || id,
-          channel: chRun?.text || pickText(r.shortBylineText) || 'YouTube',
-          channelId: chRun?.navigationEndpoint?.browseEndpoint?.browseId || '',
-          thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-          duration: pickText(r.lengthText) || '',
-          viewsText,
-          publishedText,
-          isShort: false
-        });
+  const collectPage = (root) => {
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (node.playlistVideoRenderer) {
+        const r = node.playlistVideoRenderer;
+        const id = r.videoId;
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          const thumbs = r.thumbnail?.thumbnails || [];
+          const chRun = Array.isArray(r.shortBylineText?.runs) ? r.shortBylineText.runs[0] : null;
+          const infoRuns = Array.isArray(r.videoInfo?.runs) ? r.videoInfo.runs : [];
+          const viewsText = infoRuns[0]?.text || '';
+          const publishedText = infoRuns[2]?.text || '';
+          videos.push({
+            id,
+            title: pickText(r.title) || id,
+            channel: chRun?.text || pickText(r.shortBylineText) || 'YouTube',
+            channelId: chRun?.navigationEndpoint?.browseEndpoint?.browseId || '',
+            thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+            duration: pickText(r.lengthText) || '',
+            viewsText,
+            publishedText,
+            isShort: false
+          });
+        }
       }
-    }
-    for (const k of Object.keys(node)) walk(node[k]);
+      for (const k of Object.keys(node)) walk(node[k]);
+    };
+    walk(root);
+    return extractContinuationTokenFromYtData(root);
   };
-  walk(json);
+
+  let token = collectPage(json);
+  let prevToken = null;
+  for (let page = 0; page < 10 && token && token !== prevToken; page++) {
+    prevToken = token;
+    try {
+      const moreJson = await callInnertubePost('browse', { continuation: token });
+      if (!moreJson) break;
+      token = collectPage(moreJson);
+    } catch (e) {
+      break;
+    }
+  }
 
   if (videos.length === 0) {
     const fallback = extractVideosFromYtData(json, 100, 'playlist');
@@ -2117,28 +2165,65 @@ async function searchYouTubeVideos({ query = '' } = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
-  const initialData = await fetchYouTubePageInitialData(url);
-  if (!initialData) return [];
-  const videos = extractVideosFromYtData(initialData, 60, 'search');
+  const initial = await fetchYouTubePageInitialData(url);
+  const rootData = (initial && initial.data) || initial;
+  if (!rootData) return [];
+  const videos = extractVideosFromYtData(rootData, 60, 'search');
   const liveRe = /ライブ|LIVE|配信中|視聴中|watching/i;
   return videos.map(v => ({
     ...v,
-    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '')
+    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '') || liveRe.test(v.viewsText || '')
   }));
 }
 
-async function fetchSubscriptionsFeed() {
-  const url = 'https://www.youtube.com/feed/subscriptions';
-  const initialData = await fetchYouTubePageInitialData(url);
-  if (!initialData) return [];
+let subsFeedCache = { fetchedAt: 0, videos: [], nextToken: null };
+
+async function fetchSubscriptionsFeed({ continuation = null, force = false } = {}) {
   const nowMs = Date.now();
-  const videos = extractVideosFromYtData(initialData, 120, 'subscriptions');
   const liveRe = /ライブ|LIVE|配信中|視聴中|watching/i;
-  return videos.map(v => ({
-    ...v,
-    publishedTimestamp: parsePublishedTextToTimestamp(v.publishedText, nowMs),
-    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '')
-  }));
+
+  if (!continuation && !force && subsFeedCache.videos.length > 0 && (nowMs - subsFeedCache.fetchedAt < 3 * 60 * 1000)) {
+    return { videos: subsFeedCache.videos, nextToken: subsFeedCache.nextToken };
+  }
+
+  let pageData = null;
+  if (continuation) {
+    pageData = await callInnertubePost('browse', { continuation });
+  } else {
+    const url = 'https://www.youtube.com/feed/subscriptions';
+    const initial = await fetchYouTubePageInitialData(url);
+    pageData = (initial && initial.data) || initial;
+  }
+  if (!pageData) return { videos: [], nextToken: null };
+
+  const extracted = extractVideosFromYtData(pageData, 200, 'subscriptions', {
+    maxNormal: 200,
+    maxShorts: 80
+  });
+  const videos = [];
+  const seenIds = new Set();
+
+  for (const v of extracted) {
+    if (!v || !v.id || seenIds.has(v.id)) continue;
+    seenIds.add(v.id);
+    const isLive = !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '') || liveRe.test(v.viewsText || '');
+    const publishedTimestamp =
+      parsePublishedTextToTimestamp(v.publishedText, nowMs) ||
+      (v.upcomingStartTime && !isNaN(v.upcomingStartTime) ? v.upcomingStartTime : null) ||
+      (isLive ? nowMs : null) ||
+      (!continuation && v.isShort ? nowMs : null);
+    videos.push({
+      ...v,
+      publishedTimestamp,
+      isLive
+    });
+  }
+
+  const nextToken = extractContinuationTokenFromYtData(pageData) || null;
+  if (!continuation) {
+    subsFeedCache = { fetchedAt: nowMs, videos, nextToken };
+  }
+  return { videos, nextToken };
 }
 
 const TAG_STORE_KEY = 'tubeFolio_tag_store';
@@ -2463,9 +2548,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
     return true;
   } else if (request.action === 'FETCH_SUBSCRIPTIONS_FEED') {
-    fetchSubscriptionsFeed()
-      .then(videos => sendResponse({ success: true, videos }))
-      .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
+    fetchSubscriptionsFeed({
+      continuation: request.continuation || null,
+      force: !!request.force
+    })
+      .then(result => sendResponse({
+        success: true,
+        videos: Array.isArray(result?.videos) ? result.videos : [],
+        nextToken: result?.nextToken || null
+      }))
+      .catch(err => sendResponse({ success: false, videos: [], nextToken: null, error: err.message }));
     return true;
   } else if (request.action === 'SAVE_COLLECTED_VIDEO_TAGS') {
     saveCollectedVideoTags(request)
