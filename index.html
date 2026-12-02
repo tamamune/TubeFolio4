@@ -660,7 +660,7 @@
         <!-- =============================================================== -->
         <div 
           id="titleSettingsMenu" 
-          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-[280px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-2 z-50 text-left text-stone-800 dark:text-stone-100"
+          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-[320px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-2 z-50 text-left text-stone-800 dark:text-stone-100"
         >
           <div class="space-y-1 font-sans">
             <!-- 1. テーマ切り替え -->
@@ -696,49 +696,56 @@
             <!-- 区切り線 -->
             <div class="my-1 border-t border-stone-100 dark:border-stone-800"></div>
 
-            <!-- 3. アカウント設定 (モーダル起動) -->
-            <button id="menuAccountSettingBtn" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <div class="flex items-center gap-3 min-w-0">
+            <!-- 3. アカウント設定 & Google Drive 同期 (統合モーダル起動) -->
+            <button id="menuAccountSettingBtn" class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
                 <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
                   <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
                     <circle cx="12" cy="7" r="4"/>
                   </svg>
                 </span>
-                <span class="whitespace-nowrap">アカウント設定</span>
+                <span class="whitespace-nowrap truncate">アカウント・同期</span>
               </div>
-              <span id="menuAuthStatusBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap flex-shrink-0">未連携</span>
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <span id="menuAuthStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap">未連携</span>
+                <span id="menuDriveStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap" title="Google Drive 同期状態">Drive未</span>
+              </div>
             </button>
 
-            <!-- 3.5 Google Drive 同期 (モーダル起動) -->
-            <button id="menuDriveSyncBtn" type="button" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <div class="flex items-center gap-3 min-w-0">
-                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
-                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+            <!-- 4. テストメニュー（ダミー切替 / 通知テストを統合） -->
+            <div class="space-y-1">
+              <button id="menuTestGroupBtn" type="button" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
+                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M10 2v7.31"/>
+                      <path d="M14 9.3V2"/>
+                      <path d="M8.5 2h7"/>
+                      <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
+                      <path d="M5.52 16h12.96"/>
+                    </svg>
+                  </span>
+                  <span class="whitespace-nowrap">テスト</span>
+                </div>
+                <div class="flex items-center gap-1.5 flex-shrink-0">
+                  <span id="menuTestBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium whitespace-nowrap">本物</span>
+                  <svg id="menuTestChevron" class="w-3.5 h-3.5 text-stone-400 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 9 6 6 6-6"/>
                   </svg>
-                </span>
-                <span class="whitespace-nowrap">Google Drive 同期</span>
+                </div>
+              </button>
+              <div id="menuTestSubmenu" class="hidden pl-7 pr-1 space-y-1">
+                <button id="menuTestDummyBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-left focus:outline-none cursor-pointer text-stone-700 dark:text-stone-200">
+                  <span class="whitespace-nowrap">ダミー切替</span>
+                  <span class="text-[9px] text-stone-400 font-mono">データ</span>
+                </button>
+                <button id="menuTestNotifyBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-left focus:outline-none cursor-pointer text-stone-700 dark:text-stone-200">
+                  <span class="whitespace-nowrap">通知テスト</span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium whitespace-nowrap">GUI</span>
+                </button>
               </div>
-              <span id="menuDriveStatusBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap flex-shrink-0">未連携</span>
-            </button>
-
-            <!-- 4. テスト用ダミーデータ切り替えボタン -->
-            <button id="menuTestDummyBtn" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <div class="flex items-center gap-3 min-w-0">
-                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
-                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10 2v7.31"/>
-                    <path d="M14 9.3V2"/>
-                    <path d="M8.5 2h7"/>
-                    <path d="M14 9.3a6.5 6.5 0 1 1-4 0"/>
-                    <path d="M5.52 16h12.96"/>
-                  </svg>
-                </span>
-                <span class="whitespace-nowrap">テスト（ダミー切替）</span>
-              </div>
-              <span id="menuTestBadge" class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-mono font-medium whitespace-nowrap flex-shrink-0">本物</span>
-            </button>
+            </div>
           </div>
         </div>
 
@@ -748,16 +755,55 @@
       <div class="flex items-center gap-2.5 md:gap-3.5 justify-self-end">
 
         <!-- キーワード検索バー -->
-        <div class="relative flex items-center">
-          <input 
-            id="toolbarSearchInput"
-            type="text" 
-            placeholder="キーワード検索..." 
-            class="search-input-field w-32 md:w-40 bg-white dark:bg-stone-900/80 border border-lenval-border dark:border-stone-800 text-[11px] text-lenval-dark dark:text-stone-100 placeholder-lenval-muted/70 dark:placeholder-stone-500 rounded-full pl-7 pr-3 py-1 focus:outline-none focus:border-lenval-dark dark:focus:border-stone-400 focus:bg-white dark:focus:bg-stone-900 transition-all shadow-xs"
-          >
-          <svg class="w-3 h-3 text-lenval-muted dark:text-stone-400 absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-          </svg>
+        <div class="relative flex items-center gap-1.5">
+          <div class="relative flex items-center">
+            <input 
+              id="toolbarSearchInput"
+              type="text" 
+              placeholder="キーワード検索..." 
+              class="search-input-field w-32 md:w-40 bg-white dark:bg-stone-900/80 border border-lenval-border dark:border-stone-800 text-[11px] text-lenval-dark dark:text-stone-100 placeholder-lenval-muted/70 dark:placeholder-stone-500 rounded-full pl-7 pr-3 py-1 focus:outline-none focus:border-lenval-dark dark:focus:border-stone-400 focus:bg-white dark:focus:bg-stone-900 transition-all shadow-xs"
+            >
+            <svg class="w-3 h-3 text-lenval-muted dark:text-stone-400 absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+          </div>
+          <div id="toolbarSearchBtnWrap" class="relative">
+            <button
+              id="toolbarSearchBtn"
+              type="button"
+              class="px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-800 hover:border-lenval-dark/40 dark:hover:border-stone-600 bg-white dark:bg-stone-900/60 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+              title="検索"
+            >
+              検索
+            </button>
+            <!-- 検索ボタン マウスオーバーメニュー -->
+            <div id="toolbarSearchMenu" class="hidden absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#1C1C1E] rounded-2xl border border-lenval-border dark:border-stone-700 shadow-2xl p-3.5 space-y-3 z-50 text-left text-xs text-lenval-dark dark:text-stone-100">
+              <div class="space-y-1.5">
+                <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">検索の対象</span>
+                <div class="grid grid-cols-3 gap-1">
+                  <button type="button" data-search-scope="all" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-lenval-dark text-white dark:bg-stone-100 dark:text-stone-900 border-transparent cursor-pointer transition-colors">すべて</button>
+                  <button type="button" data-search-scope="subscribed" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">登録チャンネル</button>
+                  <button type="button" data-search-scope="unsubscribed" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">未登録チャンネル</button>
+                </div>
+              </div>
+              <div class="space-y-1.5 pt-2 border-t border-lenval-border/60 dark:border-stone-800">
+                <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">動画の対象</span>
+                <div class="grid grid-cols-3 gap-1">
+                  <button type="button" data-search-vtype="video" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">動画</button>
+                  <button type="button" data-search-vtype="short" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">ショート</button>
+                  <button type="button" data-search-vtype="live" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">Live配信</button>
+                </div>
+              </div>
+              <div class="space-y-1.5 pt-2 border-t border-lenval-border/60 dark:border-stone-800">
+                <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">タグ検索</span>
+                <div class="grid grid-cols-3 gap-1">
+                  <button type="button" data-search-tag-count="2" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">2個</button>
+                  <button type="button" data-search-tag-count="3" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">3個</button>
+                  <button type="button" data-search-tag-count="4" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">4個</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 通知 (ベルマーク) -->
@@ -773,24 +819,23 @@
               <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
             </svg>
             <!-- 未読ドット (ベルの右上に綺麗に配置) -->
-            <span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-600 ring-1 ring-white dark:ring-[#0E0E10]"></span>
+            <span id="notificationUnreadDot" class="hidden absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-600 ring-1 ring-white dark:ring-[#0E0E10]"></span>
           </button>
 
           <!-- 通知ドロップダウンパネル -->
-          <div id="notificationPanel" class="hidden absolute right-0 mt-2 w-72 bg-white dark:bg-[#1C1C1E] rounded-xl shadow-xl border border-lenval-border dark:border-stone-700 p-3 space-y-2 z-50 text-lenval-dark dark:text-stone-100">
-            <div class="flex items-center justify-between pb-1.5 border-b border-lenval-border/60 dark:border-stone-800">
-              <span class="text-[11px] uppercase tracking-wider font-semibold">Notifications</span>
-              <span class="text-[9px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full font-medium">3件</span>
+          <div id="notificationPanel" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#1C1C1E] rounded-xl shadow-xl border border-lenval-border dark:border-stone-700 p-3 space-y-2 z-50 text-lenval-dark dark:text-stone-100">
+            <div class="flex items-center justify-between pb-1.5 border-b border-lenval-border/60 dark:border-stone-800 gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] uppercase tracking-wider font-semibold">通知履歴</span>
+                <span id="notificationCountBadge" class="text-[9px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full font-medium">0件</span>
+              </div>
+              <div class="flex items-center gap-2 text-[10px]">
+                <button id="notificationMarkAllReadBtn" type="button" class="text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer">すべて既読</button>
+                <button id="notificationClearBtn" type="button" class="text-red-500/80 hover:text-red-600 dark:text-red-400 cursor-pointer">クリア</button>
+              </div>
             </div>
-            <div class="space-y-1.5 text-xs">
-              <div class="p-1.5 rounded hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
-                <p class="font-medium text-stone-900 dark:text-stone-100">新しいプレイリストが同期されました</p>
-                <p class="text-[11px] text-stone-400">「デザインインスピレーション 2026」</p>
-              </div>
-              <div class="p-1.5 rounded hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
-                <p class="font-medium text-stone-900 dark:text-stone-100">おすすめ動画が4本更新されました</p>
-                <p class="text-[11px] text-stone-400">建築・空間カテゴリの新着</p>
-              </div>
+            <div id="notificationHistoryList" class="max-h-[380px] overflow-y-auto space-y-1.5 text-xs">
+              <p class="py-6 text-center text-[11px] text-lenval-muted dark:text-stone-400">通知履歴はまだありません</p>
             </div>
           </div>
         </div>
@@ -873,6 +918,12 @@
     <!-- ============================================================= -->
     <!-- 【メイン 1】 グリッド一覧 (YouTube本家風: 動画→ショート→動画)   -->
     <!-- ============================================================= -->
+    <!-- 検索・日付別登録チャンネルステータスバー -->
+    <div id="homeSearchStatusBar" class="hidden flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs">
+      <span id="homeSearchStatusText" class="font-medium text-blue-800 dark:text-blue-200"></span>
+      <button id="homeSearchResetBtn" type="button" class="px-3 py-1 rounded-lg border border-blue-500/40 hover:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-medium cursor-pointer transition-colors">ホームに戻る</button>
+    </div>
+
     <div id="viewCinematic" class="home-view-container space-y-6">
 
       <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-lenval-muted dark:text-stone-400">
@@ -1110,6 +1161,10 @@
               </select>
             </div>
           </div>
+          <button id="manageAssistScanBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-medium cursor-pointer flex-shrink-0" title="キーワードに一致するチャンネルのフォルダ移行を提案">
+            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+            <span>登録補助</span>
+          </button>
         </div>
 
         <div id="manageHoverSettingsPanel" class="hidden flex flex-wrap items-center gap-4 p-3 rounded-xl border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs">
@@ -1145,6 +1200,26 @@
           </div>
         </div>
 
+        <!-- 登録補助スキャン結果パネル -->
+        <div id="manageAssistResultPanel" class="hidden p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="wand-2" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i>
+              <span class="font-semibold text-emerald-800 dark:text-emerald-200">登録補助スキャン結果</span>
+              <span id="manageAssistProgress" class="text-[11px] font-mono text-emerald-700 dark:text-emerald-300"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="manageAssistScopeSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer">
+                <option value="unassigned">未分類チャンネルのみ</option>
+                <option value="all">全チャンネル</option>
+              </select>
+              <button id="manageAssistApplyAllBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer">すべて一括追加</button>
+              <button id="manageAssistCloseBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">閉じる</button>
+            </div>
+          </div>
+          <div id="manageAssistResultList" class="max-h-[320px] overflow-y-auto space-y-1.5"></div>
+        </div>
+
         <div class="border border-lenval-border dark:border-stone-800 rounded-xl overflow-hidden bg-white dark:bg-[#161618]">
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
@@ -1157,6 +1232,7 @@
                       <span id="manageSortArrow">↑</span>
                     </button>
                   </th>
+                  <th class="py-2.5 px-2 w-12 text-center whitespace-nowrap" title="10分毎に新着動画を通知">通知</th>
                   <th class="py-2.5 px-3">所属フォルダ</th>
                   <th class="py-2.5 px-3 whitespace-nowrap">
                     <button id="manageSortVideoBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
@@ -1227,9 +1303,9 @@
     id="settingsModal"
     class="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 bg-black/80 backdrop-blur-md hidden transition-opacity duration-300"
   >
-    <div class="relative w-full max-w-md bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
+    <div class="relative w-full max-w-2xl max-h-[88vh] bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
       <!-- ヘッダー -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80 flex-shrink-0">
         <div class="flex items-center gap-2.5">
           <i data-lucide="settings" class="w-4 h-4 text-lenval-muted dark:text-stone-400"></i>
           <h3 class="text-sm font-semibold tracking-wide">環境設定</h3>
@@ -1242,8 +1318,19 @@
         </button>
       </div>
 
-      <!-- 本体 (設定項目を段階的に追加可能) -->
-      <div class="p-6 space-y-5 text-xs max-h-[82vh] overflow-y-auto">
+      <!-- タブバー -->
+      <div class="flex flex-wrap items-center gap-1 px-6 pt-3 pb-2 border-b border-lenval-border/60 dark:border-stone-800/80 bg-lenval-surface/40 dark:bg-stone-900/40 flex-shrink-0 text-xs">
+        <button type="button" data-settings-tab="general" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-xs cursor-pointer transition-colors">一般設定</button>
+        <button type="button" data-settings-tab="notify" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">通知設定</button>
+        <button type="button" data-settings-tab="tags" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">タグ検索</button>
+        <button type="button" data-settings-tab="assist" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">登録補助</button>
+        <button type="button" data-settings-tab="logs" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">ログ検索</button>
+      </div>
+
+      <!-- 本体 -->
+      <div class="p-6 space-y-5 text-xs overflow-y-auto flex-1">
+        <!-- タブ1: 一般設定 -->
+        <div id="settingsTabGeneral" class="space-y-5">
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">再生設定</span>
@@ -1339,22 +1426,163 @@
           <span>設定は変更と同時に自動保存されます</span>
           <span class="font-mono">⌘, / Ctrl+,</span>
         </div>
+        </div>
+
+        <!-- タブ2: 通知設定 -->
+        <div id="settingsTabNotify" class="hidden space-y-5">
+          <div class="flex items-center justify-between gap-4 p-4 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+            <div class="space-y-1">
+              <p class="text-[13px] font-medium text-lenval-dark dark:text-stone-100">新着動画の画面内通知</p>
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400">フォルダ管理でベルONにしたチャンネルの新着を設定した間隔ごとにチェックし、独自GUIで画面内に通知します</p>
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400">現在の通知ONチャンネル数: <span id="settingsNotifyChannelCount" class="font-mono font-semibold text-amber-600 dark:text-amber-400">0</span> 件</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+              <input id="settingsNotifyEnabledToggle" type="checkbox" class="sr-only peer" checked>
+              <div class="w-11 h-6 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-stone-900/40">
+            <div class="space-y-0.5">
+              <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">新着チェック間隔</p>
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400">RSSフィードを確認する周期を選択します</p>
+            </div>
+            <select id="settingsNotifyIntervalSelect" class="px-3 py-1.5 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 cursor-pointer">
+              <option value="5">5分毎</option>
+              <option value="10" selected>10分毎</option>
+              <option value="15">15分毎</option>
+            </select>
+          </div>
+
+          <div class="space-y-3 pt-2 border-t border-lenval-border/60 dark:border-stone-800/80">
+            <div>
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">例外キーワード設定</span>
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400 mt-1">タイトルに以下の文字が含まれる動画は、ベルマークのチェックにかかわらず通知します（大文字・小文字区別なし）</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="settingsNotifyKeywordInput" type="text" maxlength="50" placeholder="例: 切り抜き、配信、速報..." class="flex-1 px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500">
+              <button id="settingsNotifyKeywordAddBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer transition-colors">追加</button>
+            </div>
+            <div id="settingsNotifyKeywordList" class="flex flex-wrap gap-2 min-h-[32px]"></div>
+          </div>
+
+          <div class="pt-3 border-t border-lenval-border/60 dark:border-stone-800/80 flex flex-wrap items-center gap-2.5">
+            <button id="settingsNotifyCheckNowBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 font-medium cursor-pointer transition-colors">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>今すぐ新着をチェック</span>
+            </button>
+            <button id="settingsNotifyTestBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer transition-colors">
+              <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+              <span>通知テストを実行</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- タブ3: ログ検索 -->
+        <div id="settingsTabLogs" class="hidden space-y-3.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex-1 min-w-[180px]">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="logSearchInput" type="text" placeholder="ログを検索（操作・詳細・カテゴリ）..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-blue-500">
+            </div>
+            <select id="logCategoryFilter" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none cursor-pointer">
+              <option value="all">すべてのカテゴリ</option>
+              <option value="user">ユーザー操作</option>
+              <option value="system">システム</option>
+              <option value="notify">通知</option>
+              <option value="drive">Google Drive</option>
+              <option value="auth">アカウント</option>
+              <option value="folder">フォルダ</option>
+              <option value="playlist">再生リスト</option>
+            </select>
+            <select id="logLevelFilter" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none cursor-pointer">
+              <option value="all">すべてのレベル</option>
+              <option value="info">INFO</option>
+              <option value="warn">WARN</option>
+              <option value="error">ERROR</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-[11px] text-lenval-muted dark:text-stone-400">
+            <span id="logCountLabel" class="font-mono">0 件</span>
+            <div class="flex items-center gap-2">
+              <button id="logRefreshBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">再読込</button>
+              <button id="logCopyBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">JSONコピー</button>
+              <button id="logClearBtn" type="button" class="px-2.5 py-1 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer">ログ削除</button>
+            </div>
+          </div>
+
+          <div id="logListContainer" class="max-h-[46vh] overflow-y-auto rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-950/60 divide-y divide-lenval-border/50 dark:divide-stone-800/70 font-mono text-[11px]"></div>
+        </div>
+
+        <!-- タブ4: タグ検索 -->
+        <div id="settingsTabTags" class="hidden space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex-1 min-w-[180px]">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="tagSearchInput" type="text" placeholder="収集済みタグを検索..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-blue-500">
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-lenval-muted dark:text-stone-400">
+              <span>自動削除上限:</span>
+              <select id="tagMaxCountSelect" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none cursor-pointer">
+                <option value="50">50件</option>
+                <option value="100">100件</option>
+                <option value="200" selected>200件</option>
+                <option value="500">500件</option>
+              </select>
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-lenval-muted dark:text-stone-400">
+            <span id="tagStatsLabel" class="font-mono">0 タグ</span>
+            <div class="flex items-center gap-2">
+              <button id="tagBlockedToggleBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">除外済みタグ</button>
+              <button id="tagRefreshBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">再読込</button>
+              <button id="tagClearUnpinnedBtn" type="button" class="px-2.5 py-1 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer">未取り置きを削除</button>
+            </div>
+          </div>
+          <div id="tagBlockedList" class="hidden p-3 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 flex flex-wrap gap-1.5"></div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div id="tagListContainer" class="max-h-[42vh] overflow-y-auto rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/30 dark:bg-stone-950/50 divide-y divide-lenval-border/50 dark:divide-stone-800/70"></div>
+            <div class="rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/30 dark:bg-stone-950/50 flex flex-col max-h-[42vh]">
+              <div id="tagSelectedHeader" class="px-3 py-2 border-b border-lenval-border/60 dark:border-stone-800 text-[11px] font-semibold text-lenval-muted dark:text-stone-400">タグをクリックすると使用動画を表示します</div>
+              <div id="tagVideoListContainer" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ5: 登録補助 -->
+        <div id="settingsTabAssist" class="hidden space-y-4">
+          <div class="flex items-center justify-between gap-4 p-4 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+            <div class="space-y-1">
+              <p class="text-[13px] font-medium text-lenval-dark dark:text-stone-100">登録補助機能（フォルダ移行サポート）</p>
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400">ONにするとフォルダ管理画面に「登録補助スキャン」ボタンが表示され、チャンネル名・説明欄・動画/ショート/Live各10本からキーワード一致を検出します</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+              <input id="settingsAssistEnabledToggle" type="checkbox" class="sr-only peer">
+              <div class="w-11 h-6 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+          </div>
+          <div class="space-y-2">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ別キーワード設定</span>
+            <div id="settingsAssistFolderList" class="max-h-[44vh] overflow-y-auto space-y-2.5"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
 
   <!-- ================================================================= -->
-  <!-- YouTube / Google アカウント連携 & 設定モーダル                      -->
+  <!-- YouTube / Google アカウント連携 & Google Drive 同期統合モーダル     -->
   <!-- ================================================================= -->
   <div 
     id="authModal" 
     class="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 bg-black/80 backdrop-blur-md hidden transition-opacity duration-300"
   >
-    <div class="relative w-full max-w-md bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
+    <div class="relative w-full max-w-md max-h-[90vh] bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
       
       <!-- ヘッダー -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80 flex-shrink-0">
         <div class="flex items-center gap-2.5">
           <svg class="w-5 h-5" viewBox="0 0 24 24">
             <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"/>
@@ -1362,18 +1590,25 @@
             <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 12 0 12s.7 2.3 1.9 4.7l3.7-1.9z"/>
             <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2-6.4-4.8L1.9 16.4C3.7 20.1 7.5 23 12 23z"/>
           </svg>
-          <h3 class="text-sm font-semibold tracking-wide">YouTube アカウント連携</h3>
+          <h3 class="text-sm font-semibold tracking-wide">アカウント・同期設定</h3>
         </div>
         <button id="authModalCloseBtn" 
-          class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center text-stone-500 hover:text-black dark:hover:text-white transition-colors"
+          class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center text-stone-500 hover:text-black dark:hover:text-white transition-colors cursor-pointer"
           title="閉じる"
         >
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
+      <!-- タブバー -->
+      <div class="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-lenval-border/60 dark:border-stone-800/80 bg-lenval-surface/40 dark:bg-stone-900/40 flex-shrink-0 text-xs">
+        <button type="button" data-account-tab="youtube" class="px-3.5 py-1.5 rounded-lg font-medium bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-xs cursor-pointer transition-colors">YouTube アカウント</button>
+        <button type="button" data-account-tab="drive" class="px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">Google Drive 同期</button>
+      </div>
+
       <!-- モーダル本体 -->
-      <div class="p-6 space-y-5 text-xs">
+      <div class="p-6 space-y-5 text-xs overflow-y-auto flex-1">
+        <div id="accountTabYoutube" class="space-y-5">
 
         <!-- 1. 未連携時の表示 -->
         <div id="authLoggedOutView" class="space-y-4">
@@ -1476,7 +1711,148 @@
             </button>
           </div>
         </div>
+        </div>
 
+        <!-- タブ2: Google Drive 同期 -->
+        <div id="accountTabDrive" class="hidden space-y-4">
+          <div class="p-3.5 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/50 dark:bg-stone-900/40 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-lenval-muted dark:text-stone-400">連携状態</span>
+              <span id="driveSyncStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-medium">未連携</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-lenval-muted dark:text-stone-400">アカウント</span>
+              <span id="driveSyncAccountText" class="font-medium truncate max-w-[220px]">-</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-lenval-muted dark:text-stone-400">最終同期</span>
+              <span id="driveSyncLastTimeText" class="font-mono text-[11px]">-</span>
+            </div>
+            <div id="driveSyncErrorBox" class="hidden mt-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] leading-relaxed break-all"></div>
+          </div>
+
+          <!-- アカウント設定とGoogle Driveのユーザー不一致警告バナー -->
+          <div id="driveAccountMismatchBanner" class="hidden p-3.5 rounded-xl border border-amber-500/50 bg-amber-500/10 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 space-y-1.5">
+            <div class="flex items-center gap-2 font-semibold text-xs">
+              <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0"></i>
+              <span>アカウント設定と Google Drive のユーザーが異なります</span>
+            </div>
+            <p id="driveAccountMismatchDetail" class="text-[11px] leading-relaxed opacity-90"></p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">同期対象データ</span>
+              <span class="text-[10px] text-lenval-muted dark:text-stone-500">appDataFolder (非表示)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-center">
+              <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
+                <div id="driveCountFolders" class="text-base font-semibold font-mono">0</div>
+                <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">フォルダ</div>
+              </div>
+              <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
+                <div id="driveCountBookmarks" class="text-base font-semibold font-mono">0</div>
+                <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">ブックマーク</div>
+              </div>
+            </div>
+            <p class="text-[10px] text-lenval-muted dark:text-stone-500 leading-relaxed">
+              ※ 環境設定（テーマ・列数・再生方法）および YouTube 自動取得キャッシュは同期対象外です。
+            </p>
+          </div>
+
+          <div class="pt-2 border-t border-lenval-border/60 dark:border-stone-800/80">
+            <button id="driveConfigToggleBtn" type="button" class="w-full flex items-center justify-between py-1 text-[11px] font-medium text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer">
+              <span>OAuth 2.0 クライアント設定</span>
+              <i id="driveConfigChevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
+            </button>
+            <div id="driveConfigSection" class="mt-2.5 space-y-3 p-3 rounded-xl bg-lenval-surface/60 dark:bg-stone-900/60 border border-lenval-border dark:border-stone-800">
+              <div>
+                <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">OAuth 2.0 Client ID (必須)</label>
+                <input id="driveClientIdInput" type="text" placeholder="xxxx.apps.googleusercontent.com"
+                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
+              </div>
+              <div>
+                <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">Client Secret (任意 / 自動更新用)</label>
+                <input id="driveClientSecretInput" type="password" placeholder="GOCSPX-..."
+                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
+              </div>
+              <div>
+                <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">承認済みリダイレクト URI</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="driveRedirectUriInput" type="text" readonly
+                    class="flex-1 px-2.5 py-1.5 text-[10px] font-mono bg-stone-100 dark:bg-stone-950 border border-lenval-border dark:border-stone-800 rounded-lg text-lenval-muted dark:text-stone-400 select-all">
+                  <button id="driveCopyRedirectBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-200 dark:hover:bg-stone-800 text-[11px] cursor-pointer" title="コピー">コピー</button>
+                </div>
+              </div>
+              <button id="driveSaveConfigBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 font-medium transition-colors cursor-pointer">
+                クライアント設定を保存
+              </button>
+            </div>
+          </div>
+
+          <!-- タイムスタンプ比較・同期方向選択パネル -->
+          <div id="driveSyncCompareBox" class="hidden p-3.5 rounded-xl border border-blue-500/40 bg-blue-500/5 dark:bg-blue-950/20 space-y-3">
+            <div id="driveCompareHeadline" class="text-xs font-semibold text-blue-700 dark:text-blue-300 leading-relaxed"></div>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
+                <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
+                  <span>Google Drive</span>
+                  <span id="driveCompareRemoteBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
+                </div>
+                <div id="driveCompareRemoteTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+                <div id="driveCompareRemoteCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+              </div>
+              <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
+                <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
+                  <span>ローカル</span>
+                  <span id="driveCompareLocalBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
+                </div>
+                <div id="driveCompareLocalTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+                <div id="driveCompareLocalCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                <span>ローカルからアップロード</span>
+              </button>
+              <button id="driveComparePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+                <i data-lucide="download" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                <span>GoogleDriveからダウンロード</span>
+              </button>
+            </div>
+            <button id="driveCompareCancelBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 text-[11px] transition-colors cursor-pointer">
+              キャンセル
+            </button>
+          </div>
+
+          <div id="driveLoggedOutActions" class="pt-1">
+            <button id="driveConnectBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              <span>Google Drive と連携する</span>
+            </button>
+          </div>
+
+          <div id="driveLoggedInActions" class="hidden space-y-2 pt-1">
+            <button id="driveSyncNowBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              <span>今すぐ同期（タイムスタンプ確認）</span>
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="drivePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>クラウドから復元</span>
+              </button>
+              <button id="drivePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>クラウドへ上書き</span>
+              </button>
+            </div>
+            <button id="driveDisconnectBtn" type="button" class="w-full py-2 px-3 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors text-[11px] cursor-pointer">
+              連携を解除
+            </button>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -1544,164 +1920,6 @@
   </div>
 
 
-
-  <!-- ================================================================= -->
-  <!-- Google Drive 同期モーダル (appDataFolder)                          -->
-  <!-- ================================================================= -->
-  <div
-    id="driveSyncModal"
-    class="fixed inset-0 z-[105] flex items-center justify-center p-4 md:p-8 bg-black/80 backdrop-blur-md hidden transition-opacity duration-300"
-  >
-    <div class="relative w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl flex flex-col text-lenval-dark dark:text-stone-100">
-      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="cloud" class="w-4 h-4 text-blue-500"></i>
-          <h3 class="text-sm font-semibold tracking-wide">Google Drive 同期</h3>
-        </div>
-        <button id="driveSyncModalCloseBtn" type="button"
-          class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center text-stone-500 hover:text-black dark:hover:text-white transition-colors cursor-pointer"
-          title="閉じる (Esc)"
-        >
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <div class="p-6 space-y-4 text-xs">
-        <div class="p-3.5 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/50 dark:bg-stone-900/40 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-medium text-lenval-muted dark:text-stone-400">連携状態</span>
-            <span id="driveSyncStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-medium">未連携</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-lenval-muted dark:text-stone-400">アカウント</span>
-            <span id="driveSyncAccountText" class="font-medium truncate max-w-[220px]">-</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-lenval-muted dark:text-stone-400">最終同期</span>
-            <span id="driveSyncLastTimeText" class="font-mono text-[11px]">-</span>
-          </div>
-          <div id="driveSyncErrorBox" class="hidden mt-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] leading-relaxed break-all"></div>
-        </div>
-
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">同期対象データ</span>
-            <span class="text-[10px] text-lenval-muted dark:text-stone-500">appDataFolder (非表示)</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
-              <div id="driveCountFolders" class="text-base font-semibold font-mono">0</div>
-              <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">フォルダ</div>
-            </div>
-            <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
-              <div id="driveCountBookmarks" class="text-base font-semibold font-mono">0</div>
-              <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">ブックマーク</div>
-            </div>
-            <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
-              <div id="driveCountCustomVideos" class="text-base font-semibold font-mono">0</div>
-              <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">追加動画</div>
-            </div>
-          </div>
-          <p class="text-[10px] text-lenval-muted dark:text-stone-500 leading-relaxed">
-            ※ 環境設定（テーマ・列数・再生方法）および YouTube 自動取得キャッシュは同期対象外です。
-          </p>
-        </div>
-
-        <div class="pt-2 border-t border-lenval-border/60 dark:border-stone-800/80">
-          <button id="driveConfigToggleBtn" type="button" class="w-full flex items-center justify-between py-1 text-[11px] font-medium text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer">
-            <span>OAuth 2.0 クライアント設定</span>
-            <i id="driveConfigChevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
-          </button>
-          <div id="driveConfigSection" class="mt-2.5 space-y-3 p-3 rounded-xl bg-lenval-surface/60 dark:bg-stone-900/60 border border-lenval-border dark:border-stone-800">
-            <div>
-              <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">OAuth 2.0 Client ID (必須)</label>
-              <input id="driveClientIdInput" type="text" placeholder="xxxx.apps.googleusercontent.com"
-                class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">Client Secret (任意 / 自動更新用)</label>
-              <input id="driveClientSecretInput" type="password" placeholder="GOCSPX-..."
-                class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">承認済みリダイレクト URI</label>
-              <div class="flex items-center gap-1.5">
-                <input id="driveRedirectUriInput" type="text" readonly
-                  class="flex-1 px-2.5 py-1.5 text-[10px] font-mono bg-stone-100 dark:bg-stone-950 border border-lenval-border dark:border-stone-800 rounded-lg text-lenval-muted dark:text-stone-400 select-all">
-                <button id="driveCopyRedirectBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-200 dark:hover:bg-stone-800 text-[11px] cursor-pointer" title="コピー">コピー</button>
-              </div>
-            </div>
-            <button id="driveSaveConfigBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700 font-medium transition-colors cursor-pointer">
-              クライアント設定を保存
-            </button>
-          </div>
-        </div>
-
-        <!-- タイムスタンプ比較・同期方向選択パネル -->
-        <div id="driveSyncCompareBox" class="hidden p-3.5 rounded-xl border border-blue-500/40 bg-blue-500/5 dark:bg-blue-950/20 space-y-3">
-          <div id="driveCompareHeadline" class="text-xs font-semibold text-blue-700 dark:text-blue-300 leading-relaxed"></div>
-          <div class="grid grid-cols-2 gap-2 text-[11px]">
-            <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
-              <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
-                <span>Google Drive</span>
-                <span id="driveCompareRemoteBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
-              </div>
-              <div id="driveCompareRemoteTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
-              <div id="driveCompareRemoteCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
-            </div>
-            <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
-              <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
-                <span>ローカル</span>
-                <span id="driveCompareLocalBadge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">新しい</span>
-              </div>
-              <div id="driveCompareLocalTime" class="font-mono text-[10px] text-lenval-muted dark:text-stone-400">-</div>
-              <div id="driveCompareLocalCounts" class="text-[10px] text-lenval-muted dark:text-stone-400">-</div>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
-              <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
-              <span>ローカルからアップロード</span>
-            </button>
-            <button id="driveComparePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
-              <i data-lucide="download" class="w-3.5 h-3.5 flex-shrink-0"></i>
-              <span>GoogleDriveからダウンロード</span>
-            </button>
-          </div>
-          <button id="driveCompareCancelBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 text-[11px] transition-colors cursor-pointer">
-            キャンセル
-          </button>
-        </div>
-
-        <div id="driveLoggedOutActions" class="pt-1">
-          <button id="driveConnectBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
-            <i data-lucide="log-in" class="w-4 h-4"></i>
-            <span>Google Drive と連携する</span>
-          </button>
-        </div>
-
-        <div id="driveLoggedInActions" class="hidden space-y-2 pt-1">
-          <button id="driveSyncNowBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
-            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-            <span>今すぐ同期（タイムスタンプ確認）</span>
-          </button>
-          <div class="grid grid-cols-2 gap-2">
-            <button id="drivePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i>
-              <span>クラウドから復元</span>
-            </button>
-            <button id="drivePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
-              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-              <span>クラウドへ上書き</span>
-            </button>
-          </div>
-          <button id="driveDisconnectBtn" type="button" class="w-full py-2 px-3 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors text-[11px] cursor-pointer">
-            連携を解除
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- ================================================================= -->
   <!-- フォルダ作成・編集モーダル                                          -->
@@ -1796,6 +2014,9 @@
 
   <div id="videoPlaylistMenu" class="fixed z-[135] hidden w-[260px] max-w-[90vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-2 text-xs text-lenval-dark dark:text-stone-100"></div>
   <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] max-w-[92vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
+
+  <!-- 画面内 独自GUI新着動画通知バナーコンテナ -->
+  <div id="videoNotificationContainer" class="fixed top-16 right-4 z-[140] flex flex-col gap-3 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"></div>
 
   <!-- ================================================================= -->
   <!-- JavaScript: メニューホバー連動 ＆ テーマ切り替え ＆ スクロール制御     -->

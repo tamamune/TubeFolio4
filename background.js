@@ -1479,6 +1479,143 @@ async function fetchChannelRssPublishedMap(channelId) {
   return map;
 }
 
+// XMLエンティティをデコードするヘルパー
+function decodeXmlEntities(str) {
+  if (!str || typeof str !== 'string') return '';
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'");
+}
+
+// YouTube RSSフィードからチャンネルの最新動画一覧を取得
+async function fetchChannelLatestRssVideos(channelId, channelTitle = '') {
+  const videos = [];
+  if (!channelId || !channelId.startsWith('UC')) return videos;
+  try {
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`, {
+      cache: 'no-store'
+    });
+    if (!res.ok) return videos;
+    const xml = await res.text();
+    const entryRe = /<entry>([\s\S]*?)<\/entry>/g;
+    let m;
+    while ((m = entryRe.exec(xml)) !== null && videos.length < 10) {
+      const block = m[1];
+      const idM = block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+      const titleM = block.match(/<title>([\s\S]*?)<\/title>/);
+      const authorM = block.match(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/);
+      const pubM = block.match(/<published>([^<]+)<\/published>/);
+      if (idM) {
+        const id = idM[1].trim();
+        const title = titleM ? decodeXmlEntities(titleM[1].trim()) : '';
+        const chName = authorM ? decodeXmlEntities(authorM[1].trim()) : (channelTitle || '');
+        const pubIso = pubM ? pubM[1].trim() : '';
+        const publishedAt = pubIso ? Date.parse(pubIso) : NaN;
+        if (id && title) {
+          videos.push({
+            id,
+            title,
+            channel: chName,
+            channelId,
+            publishedAt: isNaN(publishedAt) ? 0 : publishedAt,
+            publishedText: pubIso,
+            thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+          });
+        }
+      }
+    }
+  } catch (e) {}
+  return videos;
+}
+
+// 新着動画通知チェック（ベルONチャンネル + 例外キーワード一致）
+async function checkNewVideosForNotification({
+  bellChannelIds = [],
+  allChannelIds = [],
+  keywords = [],
+  knownVideoIds = [],
+  baselineOnly = false
+} = {}) {
+  const bellSet = new Set((Array.isArray(bellChannelIds) ? bellChannelIds : []).filter(Boolean));
+  const kwList = (Array.isArray(keywords) ? keywords : [])
+    .map(k => String(k || '').trim())
+    .filter(Boolean);
+
+  // キーワードがある場合は全登録チャンネル、ない場合はベルONチャンネルのみを対象にする
+  const targetSet = new Set();
+  bellSet.forEach(id => targetSet.add(id));
+  if (kwList.length > 0 && Array.isArray(allChannelIds)) {
+    allChannelIds.forEach(id => {
+      if (id) targetSet.add(id);
+    });
+  }
+
+  const targetIds = Array.from(targetSet).filter(id => typeof id === 'string' && id.startsWith('UC'));
+  const knownSet = new Set(Array.isArray(knownVideoIds) ? knownVideoIds : []);
+  const discoveredIds = [];
+  const notifications = [];
+  const nowMs = Date.now();
+  const maxAgeMs = 48 * 60 * 60 * 1000; // 48時間以上前の古い動画は誤通知防止のためスキップ
+  let errorCount = 0;
+
+  const batchSize = 6;
+  for (let i = 0; i < targetIds.length; i += batchSize) {
+    const batch = targetIds.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (chId) => {
+        try {
+          return await fetchChannelLatestRssVideos(chId);
+        } catch (e) {
+          errorCount++;
+          return [];
+        }
+      })
+    );
+
+    for (const list of results) {
+      for (const v of list) {
+        if (!v || !v.id) continue;
+        discoveredIds.push(v.id);
+        if (baselineOnly) continue;
+        if (knownSet.has(v.id)) continue;
+        knownSet.add(v.id);
+
+        if (v.publishedAt && (nowMs - v.publishedAt > maxAgeMs)) {
+          continue;
+        }
+
+        const lowerTitle = v.title.toLowerCase();
+        const matchedKeyword = kwList.find(kw => lowerTitle.includes(kw.toLowerCase())) || '';
+        if (bellSet.has(v.channelId) || matchedKeyword) {
+          notifications.push({
+            videoId: v.id,
+            title: v.title,
+            channel: v.channel || '',
+            channelId: v.channelId,
+            publishedAt: v.publishedAt || nowMs,
+            publishedText: v.publishedText || '',
+            thumbnail: v.thumbnail,
+            reason: matchedKeyword ? 'keyword' : 'bell',
+            matchedKeyword
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    success: true,
+    notifications,
+    discoveredIds: Array.from(new Set(discoveredIds)),
+    checkedChannelsCount: targetIds.length,
+    errorCount
+  };
+}
+
 // browse JSONからチャンネル説明欄を抽出
 function extractChannelDescriptionFromBrowse(browseJson) {
   if (!browseJson || typeof browseJson !== 'object') return '';
@@ -1973,6 +2110,188 @@ async function fetchChannelInsights(channelId, channelTitle, force = false) {
   return insight;
 }
 
+// =====================================================================
+// 8. YouTube 全体検索 / 登録チャンネル新着フィード / タグストア管理
+// =====================================================================
+async function searchYouTubeVideos({ query = '' } = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  const initialData = await fetchYouTubePageInitialData(url);
+  if (!initialData) return [];
+  const videos = extractVideosFromYtData(initialData, 60, 'search');
+  const liveRe = /ライブ|LIVE|配信中|視聴中|watching/i;
+  return videos.map(v => ({
+    ...v,
+    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '')
+  }));
+}
+
+async function fetchSubscriptionsFeed() {
+  const url = 'https://www.youtube.com/feed/subscriptions';
+  const initialData = await fetchYouTubePageInitialData(url);
+  if (!initialData) return [];
+  const nowMs = Date.now();
+  const videos = extractVideosFromYtData(initialData, 120, 'subscriptions');
+  const liveRe = /ライブ|LIVE|配信中|視聴中|watching/i;
+  return videos.map(v => ({
+    ...v,
+    publishedTimestamp: parsePublishedTextToTimestamp(v.publishedText, nowMs),
+    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '')
+  }));
+}
+
+const TAG_STORE_KEY = 'tubeFolio_tag_store';
+
+function normalizeTagStore(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const maxTags = Number(src.maxTags);
+  return {
+    maxTags: !isNaN(maxTags) && maxTags >= 20 ? maxTags : 200,
+    blockedTags: Array.isArray(src.blockedTags) ? src.blockedTags.map(t => String(t || '').trim()).filter(Boolean) : [],
+    tags: src.tags && typeof src.tags === 'object' && !Array.isArray(src.tags) ? src.tags : {}
+  };
+}
+
+function pruneTagStore(store) {
+  const keys = Object.keys(store.tags);
+  if (keys.length <= store.maxTags) return store;
+  const unpinned = keys
+    .filter(k => !store.tags[k]?.pinned)
+    .sort((a, b) => (store.tags[a]?.updatedAt || 0) - (store.tags[b]?.updatedAt || 0));
+  let excess = keys.length - store.maxTags;
+  for (const k of unpinned) {
+    if (excess <= 0) break;
+    delete store.tags[k];
+    excess--;
+  }
+  return store;
+}
+
+async function getTagStore() {
+  const res = await chrome.storage.local.get([TAG_STORE_KEY]).catch(() => ({}));
+  return normalizeTagStore(res && res[TAG_STORE_KEY]);
+}
+
+async function saveCollectedVideoTags({ videoId, title, channel, thumbnail, metaTags = [], commentTags = [] } = {}) {
+  if (!videoId) return { success: false, error: 'videoId が必要です' };
+  const store = await getTagStore();
+  const blockedSet = new Set(store.blockedTags.map(t => t.toLowerCase()));
+  const now = Date.now();
+  const videoEntry = {
+    id: videoId,
+    title: title || videoId,
+    channel: channel || 'YouTube',
+    thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    collectedAt: now
+  };
+
+  const addTag = (rawTag, source) => {
+    const tag = String(rawTag || '').trim();
+    if (!tag || tag.length > 50) return;
+    if (blockedSet.has(tag.toLowerCase())) return;
+    if (!store.tags[tag]) {
+      store.tags[tag] = {
+        tag,
+        pinned: false,
+        count: 0,
+        source,
+        updatedAt: now,
+        videos: []
+      };
+    }
+    const rec = store.tags[tag];
+    if (!Array.isArray(rec.videos)) rec.videos = [];
+    if (!rec.videos.some(v => v.id === videoId)) {
+      rec.videos.unshift(videoEntry);
+      if (rec.videos.length > 50) rec.videos = rec.videos.slice(0, 50);
+    }
+    rec.count = rec.videos.length;
+    rec.updatedAt = now;
+    if (rec.source && rec.source !== source && rec.source !== 'both') {
+      rec.source = 'both';
+    }
+  };
+
+  (Array.isArray(metaTags) ? metaTags : []).forEach(t => addTag(t, 'meta'));
+  (Array.isArray(commentTags) ? commentTags : []).forEach(t => addTag(t, 'comment'));
+
+  pruneTagStore(store);
+  await chrome.storage.local.set({ [TAG_STORE_KEY]: store }).catch(() => {});
+  return { success: true, totalTags: Object.keys(store.tags).length };
+}
+
+async function collectTagsForVideoFromPage(videoId, fallbackTitle = '', fallbackChannel = '') {
+  if (!videoId) return { success: false };
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      credentials: 'include'
+    });
+    if (!res.ok) return { success: false };
+    const html = await res.text();
+    const metaTags = [];
+    const km = html.match(/"keywords":\s*(\[[^\]]*\])/);
+    if (km) {
+      try {
+        const arr = JSON.parse(km[1]);
+        if (Array.isArray(arr)) {
+          arr.forEach(t => {
+            const clean = String(t || '').trim();
+            if (clean && clean.length <= 50) metaTags.push(clean);
+          });
+        }
+      } catch (_) {}
+    }
+    const commentTags = [];
+    const descM = html.match(/"shortDescription":"((?:\\.|[^"\\])*)"/);
+    if (descM) {
+      const desc = descM[1].replace(/\\n/g, '\n');
+      const hashRe = /#([^\s#「」『』()（）【】、。,.\n\r\\]{1,40})/g;
+      let hm;
+      while ((hm = hashRe.exec(desc)) !== null) {
+        if (hm[1]) commentTags.push(hm[1]);
+      }
+    }
+    if (metaTags.length === 0 && commentTags.length === 0) return { success: true, skipped: true };
+    return await saveCollectedVideoTags({
+      videoId,
+      title: fallbackTitle,
+      channel: fallbackChannel,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      metaTags,
+      commentTags
+    });
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+async function updateTagStoreAction({ op, tag, maxTags } = {}) {
+  const store = await getTagStore();
+  if (op === 'toggle_pin' && tag && store.tags[tag]) {
+    store.tags[tag].pinned = !store.tags[tag].pinned;
+  } else if (op === 'delete' && tag) {
+    delete store.tags[tag];
+    if (!store.blockedTags.some(t => t.toLowerCase() === tag.toLowerCase())) {
+      store.blockedTags.push(tag);
+    }
+  } else if (op === 'unblock' && tag) {
+    store.blockedTags = store.blockedTags.filter(t => t.toLowerCase() !== tag.toLowerCase());
+  } else if (op === 'set_max') {
+    const n = Number(maxTags);
+    if (!isNaN(n) && n >= 20) {
+      store.maxTags = n;
+      pruneTagStore(store);
+    }
+  } else if (op === 'clear_unpinned') {
+    Object.keys(store.tags).forEach(k => {
+      if (!store.tags[k]?.pinned) delete store.tags[k];
+    });
+  }
+  await chrome.storage.local.set({ [TAG_STORE_KEY]: store }).catch(() => {});
+  return { success: true, store };
+}
+
 // UI (app.js) からのメッセージリスナー
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'SYNC_YOUTUBE_SESSION') {
@@ -2128,6 +2447,45 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       localUpdatedAt: request.localUpdatedAt,
       interactive: !!request.interactive
     }).then(res => sendResponse(res)).catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'CHECK_NEW_VIDEOS') {
+    checkNewVideosForNotification({
+      bellChannelIds: request.bellChannelIds,
+      allChannelIds: request.allChannelIds,
+      keywords: request.keywords,
+      knownVideoIds: request.knownVideoIds,
+      baselineOnly: !!request.baselineOnly
+    }).then(res => sendResponse(res)).catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'SEARCH_YOUTUBE_VIDEOS') {
+    searchYouTubeVideos({ query: request.query })
+      .then(videos => sendResponse({ success: true, videos }))
+      .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
+    return true;
+  } else if (request.action === 'FETCH_SUBSCRIPTIONS_FEED') {
+    fetchSubscriptionsFeed()
+      .then(videos => sendResponse({ success: true, videos }))
+      .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
+    return true;
+  } else if (request.action === 'SAVE_COLLECTED_VIDEO_TAGS') {
+    saveCollectedVideoTags(request)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'COLLECT_TAGS_FOR_VIDEO') {
+    collectTagsForVideoFromPage(request.videoId, request.title, request.channel)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'GET_TAG_STORE') {
+    getTagStore()
+      .then(store => sendResponse({ success: true, store }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'UPDATE_TAG_STORE') {
+    updateTagStoreAction(request)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   }
 });
@@ -2404,17 +2762,32 @@ async function driveUploadSyncFile(token, fileId, payloadObj) {
 
 function normalizeSyncData(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const ns = src.notifySettings && typeof src.notifySettings === 'object' ? src.notifySettings : null;
+  const mins = ns ? Number(ns.intervalMinutes) : 10;
   return {
     folders: Array.isArray(src.folders) ? src.folders : [],
     bookmarks: Array.isArray(src.bookmarks) ? src.bookmarks : [],
     bookmarkVideos: src.bookmarkVideos && typeof src.bookmarkVideos === 'object' && !Array.isArray(src.bookmarkVideos) ? src.bookmarkVideos : {},
-    customVideos: Array.isArray(src.customVideos) ? src.customVideos : []
+    customVideos: Array.isArray(src.customVideos) ? src.customVideos : [],
+    notifyChannelIds: Array.isArray(src.notifyChannelIds) ? src.notifyChannelIds : [],
+    notifyKeywords: Array.isArray(src.notifyKeywords) ? src.notifyKeywords : [],
+    notifySettings: ns ? {
+      enabled: ns.enabled !== false,
+      intervalMinutes: [5, 10, 15].includes(mins) ? mins : 10
+    } : null,
+    notificationHistory: Array.isArray(src.notificationHistory) ? src.notificationHistory.slice(0, 100) : [],
+    assistSettings: src.assistSettings && typeof src.assistSettings === 'object' ? {
+      enabled: !!src.assistSettings.enabled,
+      folderKeywords: src.assistSettings.folderKeywords && typeof src.assistSettings.folderKeywords === 'object' ? src.assistSettings.folderKeywords : {}
+    } : null,
+    tagStore: src.tagStore && typeof src.tagStore === 'object' ? normalizeTagStore(src.tagStore) : null
   };
 }
 
 function isSyncDataEmpty(data) {
   const d = normalizeSyncData(data);
-  return d.folders.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0;
+  const tagCount = d.tagStore && d.tagStore.tags ? Object.keys(d.tagStore.tags).length : 0;
+  return d.folders.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0;
 }
 
 function mergeSyncPayloads(localRaw, remoteRaw) {
@@ -2453,11 +2826,82 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
     }
   });
 
+  // 通知チャンネル・キーワード・通知設定・通知履歴のマージ
+  const mergedNotifyChannelIds = Array.from(new Set([...local.notifyChannelIds, ...remote.notifyChannelIds]));
+  const mergedNotifyKeywords = Array.from(new Set([...local.notifyKeywords, ...remote.notifyKeywords]));
+  const mergedNotifySettings = local.notifySettings || remote.notifySettings || { enabled: true, intervalMinutes: 10 };
+
+  const histMap = new Map();
+  [...local.notificationHistory, ...remote.notificationHistory].forEach(item => {
+    if (!item || !item.videoId) return;
+    const key = item.id || `${item.videoId}_${item.notifiedAt || 0}`;
+    if (!histMap.has(key)) histMap.set(key, item);
+  });
+  const mergedNotificationHistory = Array.from(histMap.values())
+    .sort((a, b) => (b.notifiedAt || b.publishedAt || 0) - (a.notifiedAt || a.publishedAt || 0))
+    .slice(0, 100);
+
+  // 登録補助設定のマージ
+  let mergedAssistSettings = null;
+  if (local.assistSettings || remote.assistSettings) {
+    const lFk = (local.assistSettings && local.assistSettings.folderKeywords) || {};
+    const rFk = (remote.assistSettings && remote.assistSettings.folderKeywords) || {};
+    const mergedFk = {};
+    new Set([...Object.keys(lFk), ...Object.keys(rFk)]).forEach(fid => {
+      const lArr = Array.isArray(lFk[fid]) ? lFk[fid] : [];
+      const rArr = Array.isArray(rFk[fid]) ? rFk[fid] : [];
+      mergedFk[fid] = Array.from(new Set([...lArr, ...rArr]));
+    });
+    mergedAssistSettings = {
+      enabled: local.assistSettings ? !!local.assistSettings.enabled : !!(remote.assistSettings && remote.assistSettings.enabled),
+      folderKeywords: mergedFk
+    };
+  }
+
+  // タグストアのマージ
+  let mergedTagStore = null;
+  if (local.tagStore || remote.tagStore) {
+    const lTs = local.tagStore || normalizeTagStore(null);
+    const rTs = remote.tagStore || normalizeTagStore(null);
+    const blockedTags = Array.from(new Set([...(lTs.blockedTags || []), ...(rTs.blockedTags || [])]));
+    const blockedSet = new Set(blockedTags.map(t => t.toLowerCase()));
+    const tags = {};
+    const mergeTagRec = (rec) => {
+      if (!rec || !rec.tag || blockedSet.has(rec.tag.toLowerCase())) return;
+      if (!tags[rec.tag]) {
+        tags[rec.tag] = { ...rec, videos: Array.isArray(rec.videos) ? [...rec.videos] : [] };
+      } else {
+        const cur = tags[rec.tag];
+        cur.pinned = !!cur.pinned || !!rec.pinned;
+        cur.updatedAt = Math.max(cur.updatedAt || 0, rec.updatedAt || 0);
+        const vidMap = new Map();
+        [...(cur.videos || []), ...(rec.videos || [])].forEach(v => {
+          if (v && v.id && !vidMap.has(v.id)) vidMap.set(v.id, v);
+        });
+        cur.videos = Array.from(vidMap.values()).slice(0, 50);
+        cur.count = cur.videos.length;
+      }
+    };
+    Object.values(lTs.tags || {}).forEach(mergeTagRec);
+    Object.values(rTs.tags || {}).forEach(mergeTagRec);
+    mergedTagStore = pruneTagStore({
+      maxTags: lTs.maxTags || rTs.maxTags || 200,
+      blockedTags,
+      tags
+    });
+  }
+
   return {
     folders: mergedFolders,
     bookmarks: mergedBookmarks,
     bookmarkVideos: mergedBookmarkVideos,
-    customVideos: mergedCustom
+    customVideos: mergedCustom,
+    notifyChannelIds: mergedNotifyChannelIds,
+    notifyKeywords: mergedNotifyKeywords,
+    notifySettings: mergedNotifySettings,
+    notificationHistory: mergedNotificationHistory,
+    assistSettings: mergedAssistSettings,
+    tagStore: mergedTagStore
   };
 }
 

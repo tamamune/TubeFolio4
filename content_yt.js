@@ -180,4 +180,108 @@ if (window.location.hostname.includes('youtube.com')) {
     if (scrollTimeout) clearTimeout(scrollTimeout);
     scrollTimeout = setTimeout(extractHomeVideos, 2000);
   }, { passive: true });
+
+  // 視聴動画の裏タグ & コメント欄・概要欄ハッシュタグ収集
+  let lastCollectedTagSignature = '';
+  function collectWatchedVideoTags() {
+    try {
+      const path = window.location.pathname || '';
+      let videoId = '';
+      if (path === '/watch') {
+        const m = (window.location.search || '').match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+        if (m) videoId = m[1];
+      } else if (path.startsWith('/shorts/')) {
+        const sm = path.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+        if (sm) videoId = sm[1];
+      }
+      if (!videoId) return;
+
+      const metaTagsSet = new Set();
+      const metaEl = document.querySelector('meta[name="keywords"]');
+      if (metaEl && metaEl.content) {
+        metaEl.content.split(',').forEach(t => {
+          const clean = t.trim();
+          if (clean && clean.length <= 50) metaTagsSet.add(clean);
+        });
+      }
+
+      // ページ内スクリプトの videoDetails.keywords から裏タグを抽出
+      const scripts = document.querySelectorAll('script');
+      for (const sc of scripts) {
+        const txt = sc.textContent || '';
+        if (!txt.includes('"keywords":[')) continue;
+        const km = txt.match(/"keywords":\s*(\[[^\]]*\])/);
+        if (km) {
+          try {
+            const arr = JSON.parse(km[1]);
+            if (Array.isArray(arr)) {
+              arr.forEach(t => {
+                const clean = String(t || '').trim();
+                if (clean && clean.length <= 50) metaTagsSet.add(clean);
+              });
+            }
+          } catch (_) {}
+          break;
+        }
+      }
+
+      // コメント欄・概要欄からハッシュタグを抽出
+      const commentTagsSet = new Set();
+      const hashRe = /#([^\s#「」『』()（）【】、。,.\n\r]{1,40})/g;
+      const textNodes = document.querySelectorAll(
+        'ytd-comment-thread-renderer #content-text, ytd-expander #content-text, #description a[href*="/hashtag/"], ytd-comment-thread-renderer a[href*="/hashtag/"]'
+      );
+      textNodes.forEach(el => {
+        const txt = (el.textContent || '').trim();
+        if (!txt) return;
+        let hm;
+        while ((hm = hashRe.exec(txt)) !== null) {
+          const tag = (hm[1] || '').trim();
+          if (tag && tag.length >= 1 && tag.length <= 40) {
+            commentTagsSet.add(tag);
+          }
+        }
+      });
+
+      const metaTags = Array.from(metaTagsSet);
+      const commentTags = Array.from(commentTagsSet);
+      if (metaTags.length === 0 && commentTags.length === 0) return;
+
+      const sig = `${videoId}:${metaTags.length}:${commentTags.length}`;
+      if (sig === lastCollectedTagSignature) return;
+      lastCollectedTagSignature = sig;
+
+      const titleEl = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.title yt-formatted-string, #title h1');
+      const title = (titleEl && titleEl.textContent ? titleEl.textContent.trim() : '') || document.title.replace(/\s*-\s*YouTube$/, '').trim();
+      const chEl = document.querySelector('ytd-watch-metadata ytd-channel-name #text, ytd-channel-name a');
+      const channel = chEl && chEl.textContent ? chEl.textContent.trim() : '';
+
+      chrome.runtime.sendMessage({
+        action: 'SAVE_COLLECTED_VIDEO_TAGS',
+        videoId,
+        title,
+        channel,
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        metaTags,
+        commentTags
+      }, () => {
+        if (chrome.runtime.lastError) {}
+      });
+    } catch (e) {}
+  }
+
+  let lastWatchedHref = window.location.href;
+  const scheduleTagCollection = () => {
+    setTimeout(collectWatchedVideoTags, 2500);
+    setTimeout(collectWatchedVideoTags, 7000);
+  };
+  scheduleTagCollection();
+  window.addEventListener('yt-navigate-finish', scheduleTagCollection);
+  setInterval(() => {
+    if (window.location.href !== lastWatchedHref) {
+      lastWatchedHref = window.location.href;
+      lastCollectedTagSignature = '';
+      scheduleTagCollection();
+    }
+  }, 2000);
 }
