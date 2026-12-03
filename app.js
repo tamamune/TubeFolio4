@@ -1598,6 +1598,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const isBookmarked = bookmarkedIds.has(v.id);
     const subText = v.viewsText || v.publishedText || 'YouTube Shorts';
     const fallbackHq = `https://i.ytimg.com/vi/${escapeHtml(v.id)}/hqdefault.jpg`;
+    const isGenericLandscapeThumb = !v.thumbnail || /\/(?:hq|mq|sd|default|hq720)\.jpg(?:\?|$)/i.test(v.thumbnail);
+    const primaryThumb = isGenericLandscapeThumb
+      ? `https://i.ytimg.com/vi/${escapeHtml(v.id)}/oar2.jpg`
+      : escapeHtml(v.thumbnail);
     const subStatus = isChannelSubscribed(v);
     const subLineClass = subStatus === true ? 'yt-thumb-sub' : (subStatus === false ? 'yt-thumb-unsub' : '');
     const isQuickSaved = quickSavedVideoIds.has(v.id);
@@ -1605,7 +1609,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     card.innerHTML = `
       <div class="${subLineClass} relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
-        <img src="${escapeHtml(v.thumbnail || fallbackHq)}"
+        <img src="${primaryThumb}"
              data-fallback="${fallbackHq}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
@@ -1633,7 +1637,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-action]')) return;
-      playVideo(v);
+      playVideo({ ...v, isShort: true });
     });
 
     return card;
@@ -5136,10 +5140,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!data || typeof data !== 'object') return;
     isApplyingRemoteSync = true;
     try {
+      const prevFolderNameById = new Map();
+      (Array.isArray(folders) ? folders : []).forEach(f => {
+        if (f && f.id && f.name) prevFolderNameById.set(f.id, f.name);
+      });
       if (Array.isArray(data.folders)) {
         folders = data.folders.filter(f => f && f.id && f.name);
         folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
-        localStorage.setItem('tubeFolio_folders', JSON.stringify(folders));
+        try { localStorage.setItem('tubeFolio_folders', JSON.stringify(folders)); } catch (_) {}
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_folders: folders }).catch(() => {});
+        }
       }
       if (Array.isArray(data.bookmarks)) {
         bookmarkedIds = new Set(data.bookmarks);
@@ -5177,9 +5188,31 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof renderNotificationHistoryPanel === 'function') renderNotificationHistoryPanel();
       }
       if (data.assistSettings && typeof data.assistSettings === 'object' && typeof assistSettings !== 'undefined') {
+        const rawFk = data.assistSettings.folderKeywords && typeof data.assistSettings.folderKeywords === 'object' ? data.assistSettings.folderKeywords : {};
+        const currentFolderIds = new Set((Array.isArray(folders) ? folders : []).map(f => f && f.id).filter(Boolean));
+        const folderIdByUniqueName = new Map();
+        const nameCounts = new Map();
+        (Array.isArray(folders) ? folders : []).forEach(f => {
+          if (f && f.name) nameCounts.set(f.name, (nameCounts.get(f.name) || 0) + 1);
+        });
+        (Array.isArray(folders) ? folders : []).forEach(f => {
+          if (f && f.id && f.name && nameCounts.get(f.name) === 1) folderIdByUniqueName.set(f.name, f.id);
+        });
+        const remappedFk = {};
+        Object.entries(rawFk).forEach(([fid, arr]) => {
+          if (!Array.isArray(arr) || arr.length === 0) return;
+          let targetId = fid;
+          if (!currentFolderIds.has(fid)) {
+            const oldName = prevFolderNameById.get(fid);
+            if (oldName && folderIdByUniqueName.has(oldName)) {
+              targetId = folderIdByUniqueName.get(oldName);
+            }
+          }
+          remappedFk[targetId] = Array.from(new Set([...(remappedFk[targetId] || []), ...arr]));
+        });
         assistSettings = {
           enabled: !!data.assistSettings.enabled,
-          folderKeywords: data.assistSettings.folderKeywords && typeof data.assistSettings.folderKeywords === 'object' ? data.assistSettings.folderKeywords : {}
+          folderKeywords: remappedFk
         };
         if (typeof saveAssistSettings === 'function') saveAssistSettings();
         if (typeof renderAssistSettingsUI === 'function') renderAssistSettingsUI();
@@ -5276,6 +5309,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderFolderPage();
         if (folderPageMode === 'manage') renderFolderManagePage();
       }
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
     } finally {
       isApplyingRemoteSync = false;
     }
@@ -5760,8 +5794,17 @@ document.addEventListener('DOMContentLoaded', () => {
       'tubeFolio_subscribed_channels',
       'tubeFolio_playlist_order',
       'tubeFolio_quick_save_playlist_id',
-      'tubeFolio_quick_save_playlist_title'
+      'tubeFolio_quick_save_playlist_title',
+      'tubeFolio_tag_store'
     ], (res) => {
+      if (res && res.tubeFolio_tag_store && typeof res.tubeFolio_tag_store === 'object' && typeof cachedTagStore !== 'undefined') {
+        const rawTs = res.tubeFolio_tag_store;
+        cachedTagStore = {
+          maxTags: Number(rawTs.maxTags) >= 20 ? Number(rawTs.maxTags) : 200,
+          blockedTags: Array.isArray(rawTs.blockedTags) ? rawTs.blockedTags : [],
+          tags: rawTs.tags && typeof rawTs.tags === 'object' && !Array.isArray(rawTs.tags) ? rawTs.tags : {}
+        };
+      }
       if (res && Array.isArray(res.tubeFolio_subscribed_channels) && res.tubeFolio_subscribed_channels.length > 0) {
         if (!Array.isArray(subscribedChannels) || subscribedChannels.length === 0) {
           subscribedChannels = res.tubeFolio_subscribed_channels;
@@ -5945,6 +5988,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (shortList.length > 0) {
       grid.appendChild(createShortsShelfElement(shortList, 0));
     }
+    attachImgFallback(grid);
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
   }
 
@@ -6056,8 +6100,11 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPlaylistLibraryGrid();
   }
 
+  let playlistShortCheckToken = 0;
+
   function openPlaylistPage(playlistId, title) {
     if (!playlistId) return;
+    const checkToken = ++playlistShortCheckToken;
     selectedPlaylistId = playlistId;
     selectedPlaylistTitle = title || '再生リスト';
     showPlaylistPage(true);
@@ -6084,10 +6131,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
     chrome.runtime.sendMessage({ action: 'FETCH_PLAYLIST_VIDEOS', playlistId }, (res) => {
+      if (checkToken !== playlistShortCheckToken || selectedPlaylistId !== playlistId) return;
       if (res && res.success) {
         if (res.title && nameEl) nameEl.textContent = res.title;
         playlistVideos = Array.isArray(res.videos) ? res.videos : [];
         renderPlaylistVideos();
+
+        const pendingIds = Array.isArray(res.pendingShortCheckIds) ? res.pendingShortCheckIds.slice() : [];
+        if (pendingIds.length > 0) {
+          const runNextBatch = () => {
+            if (pendingIds.length === 0) return;
+            if (checkToken !== playlistShortCheckToken || selectedPlaylistId !== playlistId) return;
+            const batch = pendingIds.splice(0, 24);
+            chrome.runtime.sendMessage({ action: 'CHECK_VIDEOS_IS_SHORT', videoIds: batch }, (chkRes) => {
+              if (checkToken !== playlistShortCheckToken || selectedPlaylistId !== playlistId) return;
+              if (chkRes && chkRes.success && chkRes.results) {
+                let updated = false;
+                for (const v of playlistVideos) {
+                  if (!v.isShort && chkRes.results[v.id] === true) {
+                    v.isShort = true;
+                    v.thumbnail = `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/oar2.jpg`;
+                    updated = true;
+                  }
+                }
+                if (updated) {
+                  renderPlaylistVideos();
+                }
+              }
+              if (pendingIds.length > 0) {
+                runNextBatch();
+              }
+            });
+          };
+          runNextBatch();
+        }
       } else {
         if (statusEl) {
           statusEl.classList.remove('hidden');
@@ -7360,6 +7437,20 @@ document.addEventListener('DOMContentLoaded', () => {
         streamContainer.appendChild(sec);
       };
 
+      const sortByPublishedDesc = (items) => {
+        return items
+          .map((v, i) => ({
+            v,
+            i,
+            ts: (typeof v.publishedTimestamp === 'number' && Number.isFinite(v.publishedTimestamp)) ? v.publishedTimestamp : -1
+          }))
+          .sort((a, b) => {
+            if (a.ts !== b.ts) return b.ts - a.ts;
+            return a.i - b.i;
+          })
+          .map(x => x.v);
+      };
+
       const expandAll = filtered.length <= 40;
       if (liveNowList.length > 0) {
         appendGroupSection('配信中', liveNowList, true);
@@ -7369,9 +7460,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       recentKeys.forEach((k, idx) => {
         const label = idx === 0 ? `${k}（今日）` : (idx === 1 ? `${k}（昨日）` : k);
-        appendGroupSection(label, groups.get(k), expandAll || idx === 0);
+        appendGroupSection(label, sortByPublishedDesc(groups.get(k)), expandAll || idx === 0);
       });
-      appendGroupSection('それ以前（残り）', olderList, expandAll);
+      appendGroupSection('それ以前（残り）', sortByPublishedDesc(olderList), expandAll);
 
       if (window.__homeSubsNextToken) {
         const moreWrap = document.createElement('div');
@@ -7556,10 +7647,34 @@ document.addEventListener('DOMContentLoaded', () => {
           chrome.runtime.sendMessage({
             action: 'FETCH_SUBSCRIBED_SHORTS',
             channels: subscribedChannels.map(c => ({ id: c.id, title: c.title || '' })),
-            maxChannels: 40
+            maxChannels: Math.min(Math.max(subscribedChannels.length, 40), 200)
           }, (sRes) => {
-            if (sRes && sRes.success && Array.isArray(sRes.videos) && sRes.videos.length > 0) {
-              appendUniqueSearchVideos(homeSubsFeedVideos, sRes.videos);
+            if (sRes && sRes.success) {
+              const tsMap = (sRes.publishedTimestampMap && typeof sRes.publishedTimestampMap === 'object') ? sRes.publishedTimestampMap : {};
+              const byId = new Map();
+              homeSubsFeedVideos.forEach(item => {
+                if (!item || !item.id) return;
+                byId.set(item.id, item);
+                if (!item.publishedTimestamp && typeof tsMap[item.id] === 'number') {
+                  item.publishedTimestamp = tsMap[item.id];
+                }
+              });
+              if (Array.isArray(sRes.videos)) {
+                sRes.videos.forEach(v => {
+                  if (!v || !v.id) return;
+                  const existing = byId.get(v.id);
+                  if (existing) {
+                    if (typeof v.publishedTimestamp === 'number' && Number.isFinite(v.publishedTimestamp)) {
+                      existing.publishedTimestamp = v.publishedTimestamp;
+                    }
+                    if (!existing.channel && v.channel) existing.channel = v.channel;
+                    if (!existing.channelId && v.channelId) existing.channelId = v.channelId;
+                  } else {
+                    homeSubsFeedVideos.push(v);
+                    byId.set(v.id, v);
+                  }
+                });
+              }
               if (homeFeedOverrideMode === 'subscriptions_by_date') renderHomeOverrideView();
             }
           });
@@ -7575,6 +7690,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (streamContainer) streamContainer.innerHTML = '<div class="py-16 text-center text-xs text-lenval-muted">読み込み中...</div>';
       addAppLog('user', '登録チャンネル日付別一覧を表示');
       window.__homeSubsNextToken = null;
+      window.__homeSubsShortsFetched = false;
       window.__homeSubsLoadingMore = false;
       const autoLoadMoreSubs = (remainingPages) => {
         if (remainingPages <= 0 || homeFeedOverrideMode !== 'subscriptions_by_date' || !window.__homeSubsNextToken || window.__homeSubsLoadingMore) return;

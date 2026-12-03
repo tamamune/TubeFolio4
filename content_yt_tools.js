@@ -576,12 +576,45 @@
     pill.title = isJa ? '判定言語: 日本語（字幕OFF）' : '判定言語: 外国語（字幕ON）';
   }
 
-  function detectVideoIsJapanese() {
-    // 1. ページ内の自動字幕トラック(a.ja / a.en等)からオリジナル音声言語を判定
+  const captionTracksCache = {};
+
+  async function ensureCaptionTracksForVideo(vid) {
+    if (!vid || captionTracksCache[vid] !== undefined) return captionTracksCache[vid];
+    // まず現在のページ内scriptにこの動画IDのcaptionTracksがあるか確認
+    const scripts = document.querySelectorAll('script');
+    for (const sc of scripts) {
+      const txt = sc.textContent || '';
+      if (txt.includes('"captionTracks":') && txt.includes(`"videoId":"${vid}"`)) {
+        captionTracksCache[vid] = txt;
+        return txt;
+      }
+    }
+    // SPA遷移時はscriptが更新されないためwatchページから取得
+    try {
+      const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(vid)}`, { credentials: 'include' });
+      const html = await res.text();
+      const idx = html.indexOf('"captionTracks":');
+      if (idx !== -1) {
+        captionTracksCache[vid] = html.slice(Math.max(0, idx - 100), idx + 4000);
+        return captionTracksCache[vid];
+      }
+    } catch (e) {}
+    captionTracksCache[vid] = '';
+    return '';
+  }
+
+  function detectVideoIsJapanese(vid) {
+    // 1. キャッシュまたはページ内の自動字幕トラック(a.ja / a.en等)からオリジナル音声言語を判定
+    const cachedTxt = vid ? captionTracksCache[vid] : '';
+    if (cachedTxt) {
+      if (/"vssId"\s*:\s*"a\.ja"/.test(cachedTxt)) return true;
+      if (/"vssId"\s*:\s*"a\.(en|ko|zh|es|fr|de|ru|pt|it|id|th|vi)[^"]*"/i.test(cachedTxt)) return false;
+    }
     const scripts = document.querySelectorAll('script');
     for (const sc of scripts) {
       const txt = sc.textContent || '';
       if (!txt.includes('"captionTracks":')) continue;
+      if (vid && !txt.includes(`"videoId":"${vid}"`)) continue;
       if (/"vssId"\s*:\s*"a\.ja"/.test(txt)) return true;
       if (/"vssId"\s*:\s*"a\.(en|ko|zh|es|fr|de|ru|pt|it|id|th|vi)[^"]*"/i.test(txt)) return false;
     }
@@ -596,29 +629,103 @@
     return /[\u3040-\u309F\u30A0-\u30FF]/.test(titleTxt);
   }
 
-  function applyAutoSubtitle(vid) {
+  function selectJapaneseSubtitle() {
+    const settingsBtn = document.querySelector('.ytp-settings-button');
+    if (!settingsBtn) return;
+
+    const closeMenu = () => {
+      if (settingsBtn.getAttribute('aria-expanded') === 'true') {
+        settingsBtn.click();
+      }
+    };
+
+    if (settingsBtn.getAttribute('aria-expanded') !== 'true') {
+      settingsBtn.click();
+    }
+
+    setTimeout(() => {
+      const items = Array.from(document.querySelectorAll('.ytp-panel-menu .ytp-menuitem'));
+      const subMenuItem = items.find(el => {
+        const label = el.querySelector('.ytp-menuitem-label')?.textContent || '';
+        return /字幕|Subtitles|CC/i.test(label);
+      });
+      if (!subMenuItem) {
+        closeMenu();
+        return;
+      }
+      subMenuItem.click();
+
+      setTimeout(() => {
+        const trackItems = Array.from(document.querySelectorAll('.ytp-panel-menu .ytp-menuitem'));
+        const jaItem = trackItems.find(el => {
+          const label = el.querySelector('.ytp-menuitem-label')?.textContent || '';
+          return /^日本語(?:\s|$|\(|（)|^Japanese(?:\s|$|\()/i.test(label.trim());
+        });
+        if (jaItem) {
+          if (jaItem.getAttribute('aria-checked') !== 'true') {
+            jaItem.click();
+          }
+          setTimeout(closeMenu, 100);
+          return;
+        }
+
+        const autoTransItem = trackItems.find(el => {
+          const label = el.querySelector('.ytp-menuitem-label')?.textContent || '';
+          return /自動翻訳|Auto-translate/i.test(label);
+        });
+        if (!autoTransItem) {
+          closeMenu();
+          return;
+        }
+        autoTransItem.click();
+
+        setTimeout(() => {
+          const langItems = Array.from(document.querySelectorAll('.ytp-panel-menu .ytp-menuitem'));
+          const jaLang = langItems.find(el => {
+            const label = el.querySelector('.ytp-menuitem-label')?.textContent || '';
+            return /^日本語$|^Japanese$/i.test(label.trim());
+          });
+          if (jaLang) {
+            jaLang.click();
+          }
+          setTimeout(closeMenu, 100);
+        }, 180);
+      }, 180);
+    }, 180);
+  }
+
+  async function applyAutoSubtitle(vid) {
     if (!vid) return;
+    if (!settings.autoSubtitle || subtitleAppliedForVideo === vid) return;
     const titleEl = document.querySelector('h1.ytd-watch-metadata, #title h1');
     const titleTxt = titleEl ? titleEl.textContent.trim() : '';
-    if (!titleTxt) return;
-    const isJapanese = detectVideoIsJapanese();
+    const subBtn = document.querySelector('.ytp-subtitles-button');
+    if ((!titleTxt || !subBtn) && subtitleRetryCount < 15) {
+      subtitleRetryCount++;
+      setTimeout(() => applyAutoSubtitle(vid), 500);
+      return;
+    }
+    if (!titleTxt || !subBtn) return;
+
+    await ensureCaptionTracksForVideo(vid);
+    if (currentVideoId && currentVideoId !== vid) return;
+
+    const isJapanese = detectVideoIsJapanese(vid);
     currentLangIsJa = isJapanese;
     updateLangBadgeUI(isJapanese);
 
-    if (!settings.autoSubtitle || subtitleAppliedForVideo === vid) return;
-    const subBtn = document.querySelector('.ytp-subtitles-button');
-    if (!subBtn) return;
     const pressedAttr = subBtn.getAttribute('aria-pressed');
-    if (pressedAttr === null && subtitleRetryCount < 8) {
+    if (pressedAttr === null && subtitleRetryCount < 15) {
       subtitleRetryCount++;
       setTimeout(() => applyAutoSubtitle(vid), 500);
       return;
     }
     const isPressed = pressedAttr === 'true';
-    if (isJapanese && isPressed) {
-      subBtn.click();
-    } else if (!isJapanese && !isPressed) {
-      subBtn.click();
+    if (isJapanese) {
+      if (isPressed) subBtn.click();
+    } else {
+      if (!isPressed) subBtn.click();
+      setTimeout(selectJapaneseSubtitle, 250);
     }
     subtitleAppliedForVideo = vid;
   }
