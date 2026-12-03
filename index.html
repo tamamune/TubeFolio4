@@ -259,6 +259,26 @@
       scrollbar-width: none;
     }
 
+    /* 目立たない細めスクロールバー */
+    .thin-scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(120, 113, 108, 0.35) transparent;
+    }
+    .thin-scrollbar::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .thin-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scrollbar::-webkit-scrollbar-thumb {
+      background-color: rgba(120, 113, 108, 0.35);
+      border-radius: 9999px;
+    }
+    .thin-scrollbar::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(120, 113, 108, 0.6);
+    }
+
     /* YouTubeスタイル トピックチップ */
     .yt-chip-btn {
       background-color: #F4EFEA;
@@ -662,7 +682,7 @@
         <!-- =============================================================== -->
         <div 
           id="titleSettingsMenu" 
-          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-[320px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-2 z-50 text-left text-stone-800 dark:text-stone-100"
+          class="menu-hidden absolute top-full left-1/2 -translate-x-1/2 w-[230px] bg-white dark:bg-[#1C1C1E] rounded-2xl border border-stone-200/60 dark:border-stone-800 shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-1.5 z-50 text-left text-stone-800 dark:text-stone-100"
         >
           <div class="space-y-1 font-sans">
             <!-- 1. テーマ切り替え -->
@@ -676,7 +696,7 @@
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
                   </svg>
                 </span>
-                <span class="whitespace-nowrap">テーマ切り替え</span>
+                <span class="whitespace-nowrap">テーマ</span>
               </div>
               <span id="menuThemeBadge" class="text-[11px] text-stone-400 font-sans flex-shrink-0">Dark</span>
             </button>
@@ -707,7 +727,7 @@
                     <circle cx="12" cy="7" r="4"/>
                   </svg>
                 </span>
-                <span class="whitespace-nowrap truncate">アカウント・同期</span>
+                <span class="whitespace-nowrap">アカウント</span>
               </div>
               <div class="flex items-center gap-1 flex-shrink-0">
                 <span id="menuAuthStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap">未連携</span>
@@ -745,6 +765,10 @@
                 <button id="menuTestNotifyBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-left focus:outline-none cursor-pointer text-stone-700 dark:text-stone-200">
                   <span class="whitespace-nowrap">通知テスト</span>
                   <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-mono font-medium whitespace-nowrap">GUI</span>
+                </button>
+                <button id="menuTestSubsFeedBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-left focus:outline-none cursor-pointer text-stone-700 dark:text-stone-200">
+                  <span class="whitespace-nowrap">登録chフィード</span>
+                  <span class="text-[9px] text-stone-400 font-mono">YT</span>
                 </button>
               </div>
             </div>
@@ -851,12 +875,12 @@
   <!-- ================================================================= -->
   <!-- メインエリア: 動画一覧メイン構成 (元画像通りのゆったり最大幅)         -->
   <!-- ================================================================= -->
-  <main class="pt-11 pb-28 px-4 sm:px-6 md:px-12 max-w-[1780px] mx-auto space-y-6">
+  <main class="pt-10 pb-28 px-4 sm:px-6 md:px-12 max-w-[1780px] mx-auto space-y-3">
 
     <!-- -------------------------------------------------------------
      * 上部フィルター & コントロールバー (一覧直結の洗練されたヘッダー)
      * ------------------------------------------------------------- -->
-    <div id="homeFilterBar" class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-lenval-border/70 dark:border-stone-800/80">
+    <div id="homeFilterBar" class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2.5 border-b border-lenval-border/70 dark:border-stone-800/80">
       
       <!-- YouTube連動トピック・フィルターチップバー (左右スクロール矢印対応) -->
       <div class="relative flex items-center flex-1 min-w-0">
@@ -881,39 +905,6 @@
         </div>
       </div>
 
-      <!-- 右側コントロール: ソート & ビュー切り替えタブ (1, 2, 3) -->
-      <div class="flex items-center gap-3 self-end md:self-auto flex-shrink-0 whitespace-nowrap">
-        
-        <!-- ソート順 (新しい順 / 古い順 / 長い順 / 短い順) -->
-        <select id="sortSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-800 rounded-full px-3.5 py-1.5 text-xs text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer whitespace-nowrap flex-shrink-0">
-          <option value="newest">新しい順</option>
-          <option value="oldest">古い順</option>
-          <option value="longest">長い順</option>
-          <option value="shortest">短い順</option>
-        </select>
-
-        <!-- 切り替えタブ (1: グリッド, 2: リスト) -->
-        <div class="inline-flex p-1 bg-lenval-surface dark:bg-[#161618] rounded-full border border-lenval-border dark:border-stone-800 shadow-sm text-xs">
-          <button 
-            id="tabBtnCinematic" 
-            class="home-view-tab px-3 py-1 rounded-full font-medium transition-all flex items-center gap-1.5 bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-sm cursor-pointer"
-            title="グリッド一覧"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-            <span>グリッド</span>
-          </button>
-          <button 
-            id="tabBtnLibrary" 
-            class="home-view-tab px-3 py-1 rounded-full font-medium transition-all flex items-center gap-1.5 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
-            title="実用リスト一覧"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
-            <span>リスト</span>
-          </button>
-        </div>
-
-      </div>
-
     </div>
 
 
@@ -926,15 +917,44 @@
       <button id="homeSearchResetBtn" type="button" class="px-3 py-1 rounded-lg border border-blue-500/40 hover:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-medium cursor-pointer transition-colors">ホームに戻る</button>
     </div>
 
-    <div id="viewCinematic" class="home-view-container space-y-6">
+    <div id="viewCinematic" class="home-view-container space-y-3">
 
       <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-lenval-muted dark:text-stone-400">
         <div class="flex flex-wrap items-center gap-3">
           <span id="gridCountText">読み込み中...</span>
-          <div class="inline-flex items-center gap-2 text-[11px]">
-            <label for="videoColsSelect" class="inline-flex items-center gap-1.5 whitespace-nowrap">
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <div id="homeToolsDrawer" class="hidden inline-flex flex-wrap items-center gap-1.5">
+            <select id="sortSelect" class="h-7 bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-full px-2.5 text-[11px] font-medium text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer whitespace-nowrap flex-shrink-0">
+              <option value="recommended" selected>おすすめ</option>
+              <option value="newest">新しい順</option>
+              <option value="oldest">古い順</option>
+              <option value="longest">長い順</option>
+              <option value="shortest">短い順</option>
+            </select>
+            <div class="h-7 inline-flex items-center p-0.5 bg-white dark:bg-stone-900 rounded-full border border-lenval-border dark:border-stone-700 text-[11px]">
+              <button 
+                id="tabBtnCinematic" 
+                class="home-view-tab h-full px-2.5 rounded-full font-medium transition-all flex items-center gap-1 bg-stone-100 dark:bg-stone-800 text-lenval-dark dark:text-white cursor-pointer"
+                title="グリッド一覧"
+              >
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                <span>グリッド</span>
+              </button>
+              <button 
+                id="tabBtnLibrary" 
+                class="home-view-tab h-full px-2.5 rounded-full font-medium transition-all flex items-center gap-1 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
+                title="実用リスト一覧"
+              >
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+                <span>リスト</span>
+              </button>
+            </div>
+            <button id="homeHideWatchedBtn" type="button" class="h-7 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap" title="閲覧済み動画を一覧から非表示">視聴済み</button>
+            <button id="homeHideMembersBtn" type="button" class="h-7 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap" title="メンバー限定動画を一覧から非表示">メン限</button>
+            <label for="videoColsSelect" class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 whitespace-nowrap text-[11px]">
               <span class="text-lenval-muted dark:text-stone-400">動画</span>
-              <select id="videoColsSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-full px-2.5 py-0.5 text-[11px] text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer">
+              <select id="videoColsSelect" class="bg-transparent text-[11px] font-medium text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer">
                 <option value="auto">自動</option>
                 <option value="2">2列</option>
                 <option value="3">3列</option>
@@ -943,9 +963,9 @@
                 <option value="6">6列</option>
               </select>
             </label>
-            <label for="shortsColsSelect" class="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <label for="shortsColsSelect" class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 whitespace-nowrap text-[11px]">
               <span class="text-lenval-muted dark:text-stone-400">ショート</span>
-              <select id="shortsColsSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-full px-2.5 py-0.5 text-[11px] text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer">
+              <select id="shortsColsSelect" class="bg-transparent text-[11px] font-medium text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer">
                 <option value="auto">自動</option>
                 <option value="3">3列</option>
                 <option value="4">4列</option>
@@ -956,11 +976,11 @@
               </select>
             </label>
           </div>
-        </div>
-          <button id="refreshFeedBtn" class="refresh-feed-trigger inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-lenval-dark dark:text-stone-200 transition-colors text-[11px] font-medium cursor-pointer" title="TubeFolio単体で最新のおすすめ一覧を再読み込み">
+          <button id="refreshFeedBtn" type="button" class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-lenval-dark dark:text-stone-200 transition-colors text-[11px] font-medium cursor-pointer whitespace-nowrap" title="クリックで一覧を更新 / ダブルクリックでツールを開閉">
             <i data-lucide="refresh-cw" class="w-3 h-3"></i>
-            <span>一覧を更新</span>
+            <span>一覧更新</span>
           </button>
+        </div>
       </div>
 
       <!-- ローディング / 0件メッセージ -->
@@ -976,7 +996,16 @@
     <!-- ============================================================= -->
     <!-- 【メイン 3】 実用リスト一覧 (管理画面向けテーブル一覧)          -->
     <!-- ============================================================= -->
-    <div id="viewLibrary" class="home-view-container space-y-6 hidden">
+    <div id="viewLibrary" class="home-view-container space-y-3 hidden">
+      <div class="flex items-center justify-between gap-3">
+        <div class="text-xs text-lenval-muted dark:text-stone-400">
+          リスト表示 <span id="libraryTotalCount" class="font-mono font-semibold text-lenval-dark dark:text-stone-200">0本</span>
+        </div>
+        <button id="libraryBackToGridBtn" type="button" class="h-7 inline-flex items-center gap-1.5 px-3 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+          <span>グリッドへ戻る</span>
+        </button>
+      </div>
 
       <!-- 管理リストテーブル -->
       <section class="border border-lenval-border dark:border-stone-800 rounded-xl overflow-hidden bg-white dark:bg-[#161618]">
@@ -984,12 +1013,10 @@
           <table class="w-full text-left text-xs">
             <thead class="bg-lenval-surface dark:bg-stone-900 border-b border-lenval-border dark:border-stone-800 text-[10px] uppercase tracking-wider text-lenval-muted dark:text-stone-400">
               <tr>
-                <th class="py-3 px-4 w-12 text-center">再生</th>
-                <th class="py-3 px-4">動画情報 / タイトル</th>
-                <th class="py-3 px-4">チャンネル</th>
-                <th class="py-3 px-4">タグ・フォルダ</th>
-                <th class="py-3 px-4 text-center">長さ</th>
-                <th class="py-3 px-4 text-right">操作</th>
+                <th data-library-sort="title" class="py-3 px-4 cursor-pointer select-none hover:text-lenval-dark dark:hover:text-stone-200 transition-colors">動画情報 / タイトル <span class="library-sort-ind ml-1"></span></th>
+                <th data-library-sort="channel" class="py-3 px-4 cursor-pointer select-none hover:text-lenval-dark dark:hover:text-stone-200 transition-colors">チャンネル <span class="library-sort-ind ml-1"></span></th>
+                <th data-library-sort="category" class="py-3 px-4 cursor-pointer select-none hover:text-lenval-dark dark:hover:text-stone-200 transition-colors">タグ・フォルダ <span class="library-sort-ind ml-1"></span></th>
+                <th data-library-sort="duration" class="py-3 px-4 text-center cursor-pointer select-none hover:text-lenval-dark dark:hover:text-stone-200 transition-colors">長さ <span class="library-sort-ind ml-1"></span></th>
               </tr>
             </thead>
             <tbody id="libraryTableBody" class="divide-y divide-lenval-border/60 dark:divide-stone-800/80">
@@ -1015,19 +1042,37 @@
             <p class="text-xs text-lenval-muted dark:text-stone-400"><span id="playlistVideoCount">0 動画</span></p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <button id="playlistPlayAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">
-            <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
-            <span>すべて再生</span>
-          </button>
-          <button id="playlistRefreshBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <div class="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+          <div id="playlistToolsDrawer" class="hidden inline-flex flex-wrap items-center gap-1.5">
+            <select id="playlistSortSelect" class="h-7 bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-full px-2.5 text-[11px] font-medium text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer whitespace-nowrap flex-shrink-0">
+              <option value="recommended" selected>おすすめ</option>
+              <option value="newest">新しい順</option>
+              <option value="oldest">古い順</option>
+              <option value="longest">長い順</option>
+              <option value="shortest">短い順</option>
+            </select>
+            <button id="playlistHideWatchedBtn" type="button" class="h-7 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap" title="閲覧済み動画を一覧から非表示">視聴済み</button>
+            <button id="playlistHideMembersBtn" type="button" class="h-7 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap" title="メンバー限定動画を一覧から非表示">メン限</button>
+            <label for="playlistVideoColsSelect" class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 whitespace-nowrap text-[11px]">
+              <span class="text-lenval-muted dark:text-stone-400">動画</span>
+              <select id="playlistVideoColsSelect" class="bg-white dark:bg-stone-900 text-[11px] font-medium text-lenval-dark dark:text-stone-200 focus:outline-none cursor-pointer">
+                <option value="auto">自動</option>
+                <option value="2">2列</option>
+                <option value="3">3列</option>
+                <option value="4">4列</option>
+                <option value="5">5列</option>
+                <option value="6">6列</option>
+              </select>
+            </label>
+          </div>
+          <button id="playlistRefreshBtn" type="button" class="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium text-lenval-dark dark:text-stone-200 transition-colors cursor-pointer whitespace-nowrap" title="クリックで更新 / ダブルクリックでツールを開閉">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i>
             <span>更新</span>
           </button>
         </div>
       </div>
       <div id="playlistStatus" class="hidden py-10 text-center text-xs text-lenval-muted dark:text-stone-400"></div>
-      <div id="playlistVideoGrid"></div>
+      <div id="playlistVideoGrid" class="space-y-8"></div>
     </div>
 
     <!-- ============================================================= -->
@@ -1305,7 +1350,7 @@
     id="settingsModal"
     class="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 bg-black/80 backdrop-blur-md hidden transition-opacity duration-300"
   >
-    <div class="relative w-full max-w-2xl max-h-[88vh] bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
+    <div class="relative w-full max-w-xl max-h-[88vh] bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100 transition-[max-width] duration-200">
       <!-- ヘッダー -->
       <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80 flex-shrink-0">
         <div class="flex items-center gap-2.5">
@@ -1330,83 +1375,25 @@
       </div>
 
       <!-- 本体 -->
-      <div class="p-6 space-y-5 text-xs overflow-y-auto flex-1">
+      <div class="p-6 space-y-5 text-xs overflow-y-auto thin-scrollbar flex-1">
         <!-- タブ1: 一般設定 -->
         <div id="settingsTabGeneral" class="space-y-5">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">再生設定</span>
-            <span class="text-[10px] text-lenval-muted dark:text-stone-500">クリック時の動作</span>
-          </div>
-
-          <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+          <span class="text-xs font-medium text-lenval-dark dark:text-stone-100">再生設定</span>
+          <div class="inline-flex items-center p-0.5 rounded-lg bg-stone-200/80 dark:bg-stone-800 border border-lenval-border/60 dark:border-stone-700">
             <button
               type="button"
               data-playback-option="internal"
-              class="playback-option-btn option-active w-full flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer"
-            >
-              <span class="playback-radio-dot mt-0.5 w-4 h-4 rounded-full border-2 border-current flex items-center justify-center flex-shrink-0">
-                <span class="w-2 h-2 rounded-full bg-current"></span>
-              </span>
-              <div class="min-w-0 flex-1">
-                <p class="font-medium text-[13px]">内部プレイヤーで再生</p>
-                <p class="text-[11px] opacity-70 mt-0.5 leading-relaxed">TubeFolio内のモーダルプレーヤーでそのまま再生します</p>
-              </div>
-            </button>
-
+              class="playback-option-btn option-active px-3 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer"
+            >内部</button>
             <button
               type="button"
               data-playback-option="youtube_tab"
-              class="playback-option-btn w-full flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer"
-            >
-              <span class="playback-radio-dot mt-0.5 w-4 h-4 rounded-full border-2 border-current flex items-center justify-center flex-shrink-0">
-                <span class="w-2 h-2 rounded-full bg-current hidden"></span>
-              </span>
-              <div class="min-w-0 flex-1">
-                <p class="font-medium text-[13px]">YouTubeで新しいタブで再生</p>
-                <p class="text-[11px] opacity-70 mt-0.5 leading-relaxed">クリックするとYouTubeのページを新しいタブで開きます</p>
-              </div>
-            </button>
+              class="playback-option-btn px-3 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer"
+            >外部</button>
           </div>
         </div>
 
-        <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-3.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">表示列数設定</span>
-            <span class="text-[10px] text-lenval-muted dark:text-stone-500">グリッド一覧</span>
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="font-medium text-lenval-dark dark:text-stone-200">動画の列数</span>
-              <span id="settingsVideoColsLabel" class="text-lenval-muted dark:text-stone-400 font-mono">自動</span>
-            </div>
-            <div class="grid grid-cols-6 gap-1.5">
-              <button type="button" data-video-cols="auto" class="cols-option-btn option-active py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">自動</button>
-              <button type="button" data-video-cols="2" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">2列</button>
-              <button type="button" data-video-cols="3" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">3列</button>
-              <button type="button" data-video-cols="4" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">4列</button>
-              <button type="button" data-video-cols="5" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">5列</button>
-              <button type="button" data-video-cols="6" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">6列</button>
-            </div>
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="font-medium text-lenval-dark dark:text-stone-200">ショートの列数</span>
-              <span id="settingsShortsColsLabel" class="text-lenval-muted dark:text-stone-400 font-mono">自動</span>
-            </div>
-            <div class="grid grid-cols-7 gap-1.5">
-              <button type="button" data-shorts-cols="auto" class="cols-option-btn option-active py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">自動</button>
-              <button type="button" data-shorts-cols="3" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">3列</button>
-              <button type="button" data-shorts-cols="4" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">4列</button>
-              <button type="button" data-shorts-cols="5" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">5列</button>
-              <button type="button" data-shorts-cols="6" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">6列</button>
-              <button type="button" data-shorts-cols="7" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">7列</button>
-              <button type="button" data-shorts-cols="8" class="cols-option-btn py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer">8列</button>
-            </div>
-          </div>
-        </div>
 
         <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -1421,6 +1408,45 @@
             >
               <option value="WL">後で見る (デフォルト)</option>
             </select>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">YouTube視聴ページ機能</span>
+            <span class="text-[10px] text-lenval-muted dark:text-stone-500">YouTubeタブ側で動作</span>
+          </div>
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">広告の16倍速早送り＆自動閉じ</p>
+                <p class="text-[10px] text-lenval-muted dark:text-stone-400">広告を無音16倍速で早送り再生し、スキップボタン・バナーを自動で閉じます</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input id="settingsYtAdFastForwardToggle" type="checkbox" class="sr-only peer" checked>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">SponsorBlock（スポンサー区間自動スキップ）</p>
+                <p class="text-[10px] text-lenval-muted dark:text-stone-400">シークバーへの区間表示とスポンサー・イントロ等の自動スキップを行います</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input id="settingsYtSponsorBlockToggle" type="checkbox" class="sr-only peer" checked>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">字幕の自動操作（日本語OFF／外国語ON）</p>
+                <p class="text-[10px] text-lenval-muted dark:text-stone-400">日本語動画では字幕を自動でOFF、外国語動画では自動でONにします</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input id="settingsYtAutoSubtitleToggle" type="checkbox" class="sr-only peer" checked>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -1554,19 +1580,16 @@
 
         <!-- タブ5: 登録補助 -->
         <div id="settingsTabAssist" class="hidden space-y-4">
-          <div class="flex items-center justify-between gap-4 p-4 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
-            <div class="space-y-1">
-              <p class="text-[13px] font-medium text-lenval-dark dark:text-stone-100">登録補助機能（フォルダ移行サポート）</p>
-              <p class="text-[11px] text-lenval-muted dark:text-stone-400">ONにするとフォルダ管理画面に「登録補助スキャン」ボタンが表示され、チャンネル名・説明欄・動画/ショート/Live各10本からキーワード一致を検出します</p>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
-              <input id="settingsAssistEnabledToggle" type="checkbox" class="sr-only peer">
-              <div class="w-11 h-6 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-            </label>
-          </div>
           <div class="space-y-2">
-            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ別キーワード設定</span>
-            <div id="settingsAssistFolderList" class="max-h-[44vh] overflow-y-auto space-y-2.5"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ別キーワード設定</span>
+              <div class="flex items-center gap-1.5">
+                <input id="settingsAssistSearchInput" type="text" placeholder="フォルダ名・キーワードで絞り込み..." class="w-44 sm:w-56 px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-[11px] focus:outline-none focus:border-emerald-500">
+                <button id="settingsAssistExpandAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全展開</button>
+                <button id="settingsAssistCollapseAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全折畳</button>
+              </div>
+            </div>
+            <div id="settingsAssistFolderList" class="max-h-[54vh] overflow-y-auto thin-scrollbar space-y-2 pr-1"></div>
           </div>
         </div>
       </div>
@@ -1745,7 +1768,10 @@
           <div class="space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">同期対象データ</span>
-              <span class="text-[10px] text-lenval-muted dark:text-stone-500">appDataFolder (非表示)</span>
+              <div class="flex items-center gap-2">
+                <button id="driveSyncDetailsBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] font-medium cursor-pointer transition-colors">共有内容の一覧を見る</button>
+                <span class="text-[10px] text-lenval-muted dark:text-stone-500">appDataFolder (非表示)</span>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2 text-center">
               <div class="p-2.5 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-white dark:bg-stone-900/50">
@@ -1757,8 +1783,15 @@
                 <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">ブックマーク</div>
               </div>
             </div>
+            <div id="driveSyncDetailsPanel" class="hidden rounded-xl border border-lenval-border/80 dark:border-stone-800 bg-lenval-surface/50 dark:bg-stone-900/60 overflow-hidden">
+              <div class="px-3 py-2 border-b border-lenval-border/60 dark:border-stone-800 flex items-center justify-between">
+                <span class="text-[11px] font-semibold">Google Drive 共有データ一覧</span>
+                <span class="text-[10px] text-lenval-muted">ローカル・クラウド共有対象</span>
+              </div>
+              <div id="driveSyncDetailsTableWrap" class="max-h-56 overflow-y-auto thin-scrollbar"></div>
+            </div>
             <p class="text-[10px] text-lenval-muted dark:text-stone-500 leading-relaxed">
-              ※ 環境設定（テーマ・列数・再生方法）および YouTube 自動取得キャッシュは同期対象外です。
+              ※ フォルダアイコン・環境設定・タグ検索・登録補助も同期対象です（YouTube 自動取得キャッシュのみ対象外）。
             </p>
           </div>
 
@@ -2018,7 +2051,7 @@
   <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] max-w-[92vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
 
   <!-- 画面内 独自GUI新着動画通知バナーコンテナ -->
-  <div id="videoNotificationContainer" class="fixed top-16 right-4 z-[140] flex flex-col gap-3 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"></div>
+  <div id="videoNotificationContainer" class="fixed bottom-4 right-4 z-[140] flex flex-col gap-3 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"></div>
 
   <!-- ================================================================= -->
   <!-- JavaScript: メニューホバー連動 ＆ テーマ切り替え ＆ スクロール制御     -->

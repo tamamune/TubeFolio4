@@ -367,16 +367,24 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
           '';
 
         let dur = '';
+        let isWatched = false;
         const overlays = lv.contentImage && lv.contentImage.thumbnailViewModel && lv.contentImage.thumbnailViewModel.overlays;
         if (Array.isArray(overlays)) {
           for (const ov of overlays) {
+            if (ov && ov.thumbnailOverlayProgressBarViewModel && ov.thumbnailOverlayProgressBarViewModel.startPercent > 0) {
+              isWatched = true;
+            }
             const badges = ov.thumbnailBottomOverlayViewModel && ov.thumbnailBottomOverlayViewModel.badges;
             if (Array.isArray(badges) && badges[0] && badges[0].thumbnailBadgeViewModel && badges[0].thumbnailBadgeViewModel.text) {
-              dur = badges[0].thumbnailBadgeViewModel.text;
-              break;
+              if (!dur) dur = badges[0].thumbnailBadgeViewModel.text;
             }
           }
         }
+        const metaJoined = `${dur} ${allParts.join(' ')}`;
+        const isUpcoming = /予定|プレミア|Upcoming|Premiere/i.test(metaJoined);
+        const isLiveNow = !isUpcoming && /ライブ|LIVE|配信中|視聴中|watching/i.test(metaJoined) && !/配信済み|Streamed/i.test(metaJoined);
+        const isLive = isLiveNow || isUpcoming || /ライブ|LIVE|配信中|視聴中|watching|配信済み|Streamed/i.test(metaJoined);
+        const isMembersOnly = /メンバー限定|メンバーのみ|Members only/i.test(metaJoined);
         if (title) {
           seenIds.add(vid);
           const item = {
@@ -390,7 +398,12 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
             thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
             category: defaultCategory,
             isRecommended: true,
-            isShort
+            isShort,
+            isLive,
+            isLiveNow,
+            isUpcoming,
+            isMembersOnly,
+            isWatched
           };
           if (isShort) shortVideos.push(item);
           else normalVideos.push(item);
@@ -526,9 +539,23 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
         const m = b && b.metadataBadgeRenderer;
         return m && (m.style === 'BADGE_STYLE_TYPE_LIVE_NOW' || /ライブ|LIVE/i.test(m.label || ''));
       });
-      const isLive = hasLiveBadge || /ライブ|LIVE|配信中|視聴中|watching/i.test(`${dur} ${publishedText} ${viewsText}`);
+      const hasUpcomingBadge = Array.isArray(vr.badges) && vr.badges.some(b => {
+        const m = b && b.metadataBadgeRenderer;
+        return m && (m.style === 'BADGE_STYLE_TYPE_UPCOMING' || /予定|プレミア|Upcoming|Premiere/i.test(m.label || ''));
+      });
+      const isMembersOnly = Array.isArray(vr.badges) && vr.badges.some(b => {
+        const m = b && b.metadataBadgeRenderer;
+        return m && (m.style === 'BADGE_STYLE_TYPE_MEMBERS_ONLY' || /メンバー限定|メンバーのみ|Members only/i.test(m.label || ''));
+      });
+      const isWatched = Array.isArray(vr.thumbnailOverlays) && vr.thumbnailOverlays.some(o =>
+        o && o.thumbnailOverlayResumePlaybackRenderer && o.thumbnailOverlayResumePlaybackRenderer.percentDurationWatched > 0
+      );
       const rawStart = vr.upcomingEventData && vr.upcomingEventData.startTime ? Number(vr.upcomingEventData.startTime) * 1000 : null;
       const upcomingStartTime = rawStart && !isNaN(rawStart) ? rawStart : null;
+      const metaText = `${dur} ${publishedText} ${viewsText}`;
+      const isUpcoming = !!vr.upcomingEventData || hasUpcomingBadge || /予定|プレミア|Upcoming|Premiere/i.test(metaText);
+      const isLiveNow = !isUpcoming && (hasLiveBadge || (/ライブ|LIVE|配信中|視聴中|watching/i.test(metaText) && !/配信済み|Streamed/i.test(metaText)));
+      const isLive = isLiveNow || isUpcoming || /ライブ|LIVE|配信中|視聴中|watching|配信済み|Streamed/i.test(metaText);
 
       if (vid && title && !seenIds.has(vid)) {
         seenIds.add(vid);
@@ -545,6 +572,10 @@ function extractVideosFromYtData(rootObj, limit = 48, defaultCategory = 'recomme
           isRecommended: true,
           isShort: false,
           isLive,
+          isLiveNow,
+          isUpcoming,
+          isMembersOnly,
+          isWatched,
           upcomingStartTime
         });
       }
@@ -2161,19 +2192,28 @@ async function fetchChannelInsights(channelId, channelTitle, force = false) {
 // =====================================================================
 // 8. YouTube 全体検索 / 登録チャンネル新着フィード / タグストア管理
 // =====================================================================
-async function searchYouTubeVideos({ query = '' } = {}) {
-  const q = String(query || '').trim();
-  if (!q) return [];
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
-  const initial = await fetchYouTubePageInitialData(url);
-  const rootData = (initial && initial.data) || initial;
-  if (!rootData) return [];
+async function searchYouTubeVideos({ query = '', sp = '', continuation = null } = {}) {
+  let rootData = null;
+  if (continuation) {
+    rootData = await callInnertubePost('search', { continuation });
+  } else {
+    const q = String(query || '').trim();
+    if (!q) return { videos: [], nextToken: null };
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}${sp ? `&sp=${sp}` : ''}`;
+    const initial = await fetchYouTubePageInitialData(url);
+    rootData = (initial && initial.data) || initial;
+  }
+  if (!rootData) return { videos: [], nextToken: null };
   const videos = extractVideosFromYtData(rootData, 60, 'search');
+  const nextToken = extractContinuationTokenFromYtData(rootData) || null;
   const liveRe = /ライブ|LIVE|配信中|視聴中|watching/i;
-  return videos.map(v => ({
-    ...v,
-    isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '') || liveRe.test(v.viewsText || '')
-  }));
+  return {
+    videos: videos.map(v => ({
+      ...v,
+      isLive: !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '') || liveRe.test(v.viewsText || '')
+    })),
+    nextToken
+  };
 }
 
 let subsFeedCache = { fetchedAt: 0, videos: [], nextToken: null };
@@ -2206,16 +2246,23 @@ async function fetchSubscriptionsFeed({ continuation = null, force = false } = {
   for (const v of extracted) {
     if (!v || !v.id || seenIds.has(v.id)) continue;
     seenIds.add(v.id);
-    const isLive = !!v.isLive || liveRe.test(v.duration || '') || liveRe.test(v.publishedText || '') || liveRe.test(v.viewsText || '');
+    const isUpcoming = !!v.isUpcoming || !!v.upcomingStartTime || /予定|プレミア|Upcoming|Premiere/i.test(`${v.duration || ''} ${v.publishedText || ''} ${v.viewsText || ''}`);
+    const isLiveNow = !isUpcoming && (!!v.isLiveNow || (liveRe.test(`${v.duration || ''} ${v.publishedText || ''} ${v.viewsText || ''}`) && !/配信済み|Streamed/i.test(`${v.duration || ''} ${v.publishedText || ''} ${v.viewsText || ''}`)));
+    const isLive = !!v.isLive || isLiveNow || isUpcoming;
     const publishedTimestamp =
       parsePublishedTextToTimestamp(v.publishedText, nowMs) ||
       (v.upcomingStartTime && !isNaN(v.upcomingStartTime) ? v.upcomingStartTime : null) ||
-      (isLive ? nowMs : null) ||
+      (isLiveNow ? nowMs : null) ||
       (!continuation && v.isShort ? nowMs : null);
     videos.push({
       ...v,
       publishedTimestamp,
-      isLive
+      isLive,
+      isLiveNow,
+      isUpcoming,
+      isMembersOnly: !!v.isMembersOnly,
+      isWatched: !!v.isWatched,
+      fromSubscriptions: true
     });
   }
 
@@ -2224,6 +2271,41 @@ async function fetchSubscriptionsFeed({ continuation = null, force = false } = {
     subsFeedCache = { fetchedAt: nowMs, videos, nextToken };
   }
   return { videos, nextToken };
+}
+
+async function fetchSubscribedChannelsShorts({ channels = [], maxChannels = 40 } = {}) {
+  const list = Array.isArray(channels) ? channels.filter(c => c && c.id).slice(0, maxChannels) : [];
+  if (list.length === 0) return [];
+  const nowMs = Date.now();
+  const results = [];
+  const seenIds = new Set();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < list.length) {
+      const ch = list[cursor++];
+      try {
+        const url = `https://www.youtube.com/channel/${encodeURIComponent(ch.id)}/shorts`;
+        const initial = await fetchYouTubePageInitialData(url);
+        const rootData = (initial && initial.data) || initial;
+        if (!rootData) continue;
+        const extracted = extractVideosFromYtData(rootData, 15, 'shorts', { maxNormal: 0, maxShorts: 15 });
+        for (const v of extracted) {
+          if (!v || !v.id || seenIds.has(v.id)) continue;
+          seenIds.add(v.id);
+          results.push({
+            ...v,
+            channelId: ch.id,
+            channel: ch.title || v.channel || 'YouTube Shorts',
+            isShort: true,
+            fromSubscriptions: true,
+            publishedTimestamp: parsePublishedTextToTimestamp(v.publishedText, nowMs) || null
+          });
+        }
+      } catch (_) {}
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, list.length) }, () => worker()));
+  return results;
 }
 
 const TAG_STORE_KEY = 'tubeFolio_tag_store';
@@ -2543,8 +2625,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }).then(res => sendResponse(res)).catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   } else if (request.action === 'SEARCH_YOUTUBE_VIDEOS') {
-    searchYouTubeVideos({ query: request.query })
-      .then(videos => sendResponse({ success: true, videos }))
+    searchYouTubeVideos({ query: request.query, sp: request.sp || '', continuation: request.continuation || null })
+      .then(result => sendResponse({ success: true, videos: result.videos || [], nextToken: result.nextToken || null }))
       .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
     return true;
   } else if (request.action === 'FETCH_SUBSCRIPTIONS_FEED') {
@@ -2558,6 +2640,181 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         nextToken: result?.nextToken || null
       }))
       .catch(err => sendResponse({ success: false, videos: [], nextToken: null, error: err.message }));
+    return true;
+  } else if (request.action === 'FETCH_SUBSCRIBED_SHORTS') {
+    fetchSubscribedChannelsShorts({ channels: request.channels || [], maxChannels: request.maxChannels || 40 })
+      .then(videos => sendResponse({ success: true, videos }))
+      .catch(err => sendResponse({ success: false, videos: [], error: err.message }));
+    return true;
+  } else if (request.action === 'TRANSLATE_TO_JA') {
+    const text = String(request.text || '').trim();
+    if (!text) { sendResponse({ success: true, translated: '' }); return false; }
+    fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ja&dt=t&q=${encodeURIComponent(text.slice(0, 1000))}`)
+      .then(r => r.json())
+      .then(data => {
+        const translated = Array.isArray(data && data[0])
+          ? data[0].map(seg => (Array.isArray(seg) && seg[0]) ? seg[0] : '').join('')
+          : text;
+        sendResponse({ success: true, translated: translated || text });
+      })
+      .catch(() => sendResponse({ success: false, translated: text }));
+    return true;
+  } else if (request.action === 'FETCH_VIDEO_WATCH_DETAILS') {
+    const vid = String(request.videoId || '').trim();
+    if (!vid) { sendResponse({ success: false, chapters: [], comments: [] }); return false; }
+    (async () => {
+      try {
+        const nextData = await callInnertubePost('next', { videoId: vid });
+        const chapters = [];
+        const seenChap = new Set();
+        const comments = [];
+        const seenCom = new Set();
+        let commentToken = null;
+
+        const walkNext = (obj) => {
+          if (!obj || typeof obj !== 'object') return;
+          if (obj.chapterRenderer) {
+            const cr = obj.chapterRenderer;
+            const title = (cr.title && cr.title.simpleText) || (cr.title && Array.isArray(cr.title.runs) ? cr.title.runs.map(r => r.text || '').join('') : '');
+            const ms = Number(cr.timeRangeStartMillis);
+            if (title && !isNaN(ms)) {
+              const sec = Math.floor(ms / 1000);
+              if (!seenChap.has(sec)) {
+                seenChap.add(sec);
+                chapters.push({ sec, label: title.trim(), source: 'chapter' });
+              }
+            }
+          }
+          if (obj.macroMarkersListItemRenderer) {
+            const mr = obj.macroMarkersListItemRenderer;
+            const title = (mr.title && mr.title.simpleText) || (mr.title && Array.isArray(mr.title.runs) ? mr.title.runs.map(r => r.text || '').join('') : '');
+            const tStr = (mr.timeDescription && mr.timeDescription.simpleText) || '';
+            const parts = tStr.split(':').map(Number);
+            let sec = -1;
+            if (parts.length === 2 && !parts.some(isNaN)) sec = parts[0] * 60 + parts[1];
+            else if (parts.length === 3 && !parts.some(isNaN)) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+            if (title && sec >= 0 && !seenChap.has(sec)) {
+              seenChap.add(sec);
+              chapters.push({ sec, label: title.trim(), source: 'chapter' });
+            }
+          }
+          if (!commentToken && obj.itemSectionRenderer && obj.itemSectionRenderer.sectionIdentifier === 'comment-item-section') {
+            const cont = obj.itemSectionRenderer.contents && obj.itemSectionRenderer.contents[0] && obj.itemSectionRenderer.contents[0].continuationItemRenderer;
+            const tok = cont && cont.continuationEndpoint && cont.continuationEndpoint.continuationCommand && cont.continuationEndpoint.continuationCommand.token;
+            if (tok) commentToken = tok;
+          }
+          if (Array.isArray(obj)) {
+            for (let i = 0; i < obj.length; i++) walkNext(obj[i]);
+          } else {
+            for (const k of Object.keys(obj)) walkNext(obj[k]);
+          }
+        };
+        if (nextData) walkNext(nextData);
+
+        if (commentToken) {
+          const comData = await callInnertubePost('next', { continuation: commentToken }).catch(() => null);
+          const walkCom = (obj) => {
+            if (!obj || typeof obj !== 'object') return;
+            if (obj.commentRenderer) {
+              const c = obj.commentRenderer;
+              const cid = c.commentId || '';
+              const author = (c.authorText && c.authorText.simpleText) || (c.authorText && Array.isArray(c.authorText.runs) ? c.authorText.runs.map(r => r.text || '').join('') : '') || 'ユーザー';
+              const avatar = (c.authorThumbnail && Array.isArray(c.authorThumbnail.thumbnails) && c.authorThumbnail.thumbnails[0] && c.authorThumbnail.thumbnails[0].url) || '';
+              const text = (c.contentText && Array.isArray(c.contentText.runs) ? c.contentText.runs.map(r => r.text || '').join('') : (c.contentText && c.contentText.simpleText) || '').trim();
+              if (text && (!cid || !seenCom.has(cid))) {
+                if (cid) seenCom.add(cid);
+                comments.push({ author: author.trim(), avatar, text });
+              }
+            }
+            if (obj.commentViewModel && obj.commentViewModel.commentKey) {
+              // 新UIのコメントテキストは frameworkUpdates に含まれる場合があるためDOM併用
+            }
+            if (Array.isArray(obj)) {
+              for (let i = 0; i < obj.length; i++) walkCom(obj[i]);
+            } else {
+              for (const k of Object.keys(obj)) walkCom(obj[k]);
+            }
+          };
+          if (comData) walkCom(comData);
+        }
+
+        sendResponse({ success: true, chapters, comments });
+      } catch (e) {
+        sendResponse({ success: false, chapters: [], comments: [] });
+      }
+    })();
+    return true;
+  } else if (request.action === 'FETCH_SPONSORBLOCK_SEGMENTS') {
+    const vid = String(request.videoId || '').trim();
+    if (!vid) { sendResponse({ success: true, segments: [] }); return false; }
+    const cats = encodeURIComponent(JSON.stringify(['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'music_offtopic', 'filler']));
+    fetch(`https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(vid)}&categories=${cats}`)
+      .then(r => (r.ok ? r.json() : []))
+      .then(arr => sendResponse({ success: true, segments: Array.isArray(arr) ? arr : [] }))
+      .catch(() => sendResponse({ success: true, segments: [] }));
+    return true;
+  } else if (request.action === 'RESOLVE_YT_CHANNEL_NAME') {
+    const handleOrUrl = String(request.handleOrUrl || '').trim();
+    if (!handleOrUrl) { sendResponse({ success: false, name: '' }); return false; }
+    if (!globalThis.__ytChannelNameCache) globalThis.__ytChannelNameCache = new Map();
+    if (globalThis.__ytChannelNameCache.has(handleOrUrl)) {
+      sendResponse({ success: true, name: globalThis.__ytChannelNameCache.get(handleOrUrl) });
+      return false;
+    }
+    const targetUrl = handleOrUrl.startsWith('http') ? handleOrUrl : `https://www.youtube.com${handleOrUrl.startsWith('/') ? '' : '/'}${handleOrUrl}`;
+    fetch(targetUrl, { credentials: 'omit' })
+      .then(r => r.text())
+      .then(html => {
+        let name = '';
+        const og = html.match(/<meta\s+property="og:title"\s+content="([^"]+)"/i) || html.match(/<meta\s+content="([^"]+)"\s+property="og:title"/i);
+        if (og && og[1]) name = og[1].trim();
+        if (!name) {
+          const tm = html.match(/<title>([^<]+)<\/title>/i);
+          if (tm && tm[1]) name = tm[1].replace(/\s*-\s*YouTube\s*$/i, '').trim();
+        }
+        if (name) globalThis.__ytChannelNameCache.set(handleOrUrl, name);
+        sendResponse({ success: !!name, name });
+      })
+      .catch(() => sendResponse({ success: false, name: '' }));
+    return true;
+  } else if (request.action === 'GET_TUBEFOLIO_FOLDERS') {
+    chrome.storage.local.get(['tubeFolio_folders', 'tubeFolio_sync_snapshot'], (res) => {
+      const list = Array.isArray(res && res.tubeFolio_folders)
+        ? res.tubeFolio_folders
+        : (res && res.tubeFolio_sync_snapshot && res.tubeFolio_sync_snapshot.data && Array.isArray(res.tubeFolio_sync_snapshot.data.folders)
+          ? res.tubeFolio_sync_snapshot.data.folders
+          : []);
+      sendResponse({ success: true, folders: list });
+    });
+    return true;
+  } else if (request.action === 'TOGGLE_CHANNEL_IN_FOLDER') {
+    const folderId = String(request.folderId || '').trim();
+    const channelId = String(request.channelId || '').trim();
+    if (!folderId || !channelId) { sendResponse({ success: false, error: 'パラメータ不足' }); return false; }
+    chrome.storage.local.get(['tubeFolio_folders', 'tubeFolio_sync_snapshot'], (res) => {
+      const list = Array.isArray(res && res.tubeFolio_folders)
+        ? res.tubeFolio_folders
+        : (res && res.tubeFolio_sync_snapshot && res.tubeFolio_sync_snapshot.data && Array.isArray(res.tubeFolio_sync_snapshot.data.folders)
+          ? res.tubeFolio_sync_snapshot.data.folders
+          : []);
+      let added = false;
+      const next = list.map(f => {
+        if (!f || f.id !== folderId) return f;
+        const chIds = Array.isArray(f.channelIds) ? [...f.channelIds] : [];
+        const idx = chIds.indexOf(channelId);
+        if (idx >= 0) {
+          chIds.splice(idx, 1);
+          added = false;
+        } else {
+          chIds.push(channelId);
+          added = true;
+        }
+        return { ...f, channelIds: chIds };
+      });
+      chrome.storage.local.set({ tubeFolio_folders: next }, () => {
+        sendResponse({ success: true, added, folders: next });
+      });
+    });
     return true;
   } else if (request.action === 'SAVE_COLLECTED_VIDEO_TAGS') {
     saveCollectedVideoTags(request)
@@ -2872,7 +3129,8 @@ function normalizeSyncData(raw) {
       enabled: !!src.assistSettings.enabled,
       folderKeywords: src.assistSettings.folderKeywords && typeof src.assistSettings.folderKeywords === 'object' ? src.assistSettings.folderKeywords : {}
     } : null,
-    tagStore: src.tagStore && typeof src.tagStore === 'object' ? normalizeTagStore(src.tagStore) : null
+    tagStore: src.tagStore && typeof src.tagStore === 'object' ? normalizeTagStore(src.tagStore) : null,
+    generalSettings: src.generalSettings && typeof src.generalSettings === 'object' ? src.generalSettings : null
   };
 }
 
@@ -2993,7 +3251,8 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
     notifySettings: mergedNotifySettings,
     notificationHistory: mergedNotificationHistory,
     assistSettings: mergedAssistSettings,
-    tagStore: mergedTagStore
+    tagStore: mergedTagStore,
+    generalSettings: local.generalSettings || remote.generalSettings || null
   };
 }
 
@@ -3133,77 +3392,137 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     const nowIso = new Date().toISOString();
     const pushUpdatedAt = effectiveLocalUpdatedAt || nowIso;
 
+    // タグ検索(tagStore)と登録補助(assistSettings)は常にローカルとDriveを統合する
+    const mergedShared = remoteData ? mergeSyncPayloads(effectiveLocal, remoteData) : null;
+    const mergedAssist = mergedShared ? mergedShared.assistSettings : effectiveLocal.assistSettings;
+    const mergedTags = mergedShared ? mergedShared.tagStore : effectiveLocal.tagStore;
+
     let actionTaken = 'noop';
     let appliedData = null;
 
     if (mode === 'push') {
+      const dataToPush = {
+        ...effectiveLocal,
+        assistSettings: mergedAssist,
+        tagStore: mergedTags
+      };
       const uploaded = await driveUploadSyncFile(token, fileId, {
         version: 1,
         updatedAt: pushUpdatedAt,
         deviceId,
-        data: effectiveLocal
+        data: dataToPush
       });
       fileId = uploaded.id || fileId;
       actionTaken = 'pushed';
+      appliedData = dataToPush;
       await chrome.storage.local.set({
-        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: effectiveLocal },
+        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: dataToPush },
         [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: pushUpdatedAt, localUpdatedAt: pushUpdatedAt, dirty: false, deviceId, lastError: '' }
       });
     } else if (mode === 'pull') {
       if (!remoteData) {
         return { success: false, error: 'Google Drive 上に同期データが見つかりません' };
       }
+      const dataToApply = {
+        ...remoteData,
+        assistSettings: mergedAssist,
+        tagStore: mergedTags
+      };
+      const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
+        JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags);
+      if (needsDriveUpdate) {
+        const uploaded = await driveUploadSyncFile(token, fileId, {
+          version: 1,
+          updatedAt: nowIso,
+          deviceId,
+          data: dataToApply
+        });
+        fileId = uploaded.id || fileId;
+      }
       actionTaken = 'pulled';
-      appliedData = remoteData;
+      appliedData = dataToApply;
       await chrome.storage.local.set({
-        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: remoteData },
-        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: remoteUpdatedAt || nowIso, localUpdatedAt: remoteUpdatedAt || nowIso, dirty: false, deviceId, lastError: '' }
+        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: dataToApply },
+        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: (needsDriveUpdate ? nowIso : (remoteUpdatedAt || nowIso)), localUpdatedAt: remoteUpdatedAt || nowIso, dirty: false, deviceId, lastError: '' }
       });
     } else {
       // auto モード
       if (!remoteData || isSyncDataEmpty(remoteData)) {
-        if (!isSyncDataEmpty(effectiveLocal)) {
+        const dataToPush = {
+          ...effectiveLocal,
+          assistSettings: mergedAssist,
+          tagStore: mergedTags
+        };
+        if (!isSyncDataEmpty(dataToPush)) {
           const uploaded = await driveUploadSyncFile(token, fileId, {
             version: 1,
             updatedAt: effectiveLocalUpdatedAt,
             deviceId,
-            data: effectiveLocal
+            data: dataToPush
           });
           fileId = uploaded.id || fileId;
           actionTaken = 'pushed';
+          appliedData = dataToPush;
         }
         await chrome.storage.local.set({
-          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: effectiveLocal },
+          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: dataToPush },
           [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: pushUpdatedAt, localUpdatedAt: pushUpdatedAt, dirty: false, deviceId, lastError: '' }
         });
       } else if (isSyncDataEmpty(effectiveLocal)) {
+        const dataToApply = {
+          ...remoteData,
+          assistSettings: mergedAssist,
+          tagStore: mergedTags
+        };
         actionTaken = 'pulled';
-        appliedData = remoteData;
+        appliedData = dataToApply;
         await chrome.storage.local.set({
-          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: remoteData },
+          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: dataToApply },
           [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: remoteUpdatedAt || nowIso, localUpdatedAt: remoteUpdatedAt || nowIso, dirty: false, deviceId, lastError: '' }
         });
       } else {
         const localTime = effectiveLocalUpdatedAt ? (Date.parse(effectiveLocalUpdatedAt) || 0) : 0;
         const remoteTime = remoteUpdatedAt ? (Date.parse(remoteUpdatedAt) || 0) : 0;
         if (remoteTime > localTime + 1000) {
+          const dataToApply = {
+            ...remoteData,
+            assistSettings: mergedAssist,
+            tagStore: mergedTags
+          };
+          const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
+            JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags);
+          if (needsDriveUpdate) {
+            const uploaded = await driveUploadSyncFile(token, fileId, {
+              version: 1,
+              updatedAt: nowIso,
+              deviceId,
+              data: dataToApply
+            });
+            fileId = uploaded.id || fileId;
+          }
           actionTaken = 'pulled';
-          appliedData = remoteData;
+          appliedData = dataToApply;
           await chrome.storage.local.set({
-            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt, data: remoteData },
-            [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt, localUpdatedAt: remoteUpdatedAt, dirty: false, deviceId, lastError: '' }
+            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt, data: dataToApply },
+            [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: (needsDriveUpdate ? nowIso : remoteUpdatedAt), localUpdatedAt: remoteUpdatedAt, dirty: false, deviceId, lastError: '' }
           });
         } else if (localTime > remoteTime + 1000) {
+          const dataToPush = {
+            ...effectiveLocal,
+            assistSettings: mergedAssist,
+            tagStore: mergedTags
+          };
           const uploaded = await driveUploadSyncFile(token, fileId, {
             version: 1,
             updatedAt: effectiveLocalUpdatedAt,
             deviceId,
-            data: effectiveLocal
+            data: dataToPush
           });
           fileId = uploaded.id || fileId;
           actionTaken = 'pushed';
+          appliedData = dataToPush;
           await chrome.storage.local.set({
-            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveLocalUpdatedAt, data: effectiveLocal },
+            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveLocalUpdatedAt, data: dataToPush },
             [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveLocalUpdatedAt, localUpdatedAt: effectiveLocalUpdatedAt, dirty: false, deviceId, lastError: '' }
           });
         } else {

@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://*.youtube.com/*"],
-      "js": ["content_yt.js"],
+      "js": ["content_yt.js", "content_yt_tools.js"],
       "run_at": "document_idle"
     }
   ],
@@ -35,7 +35,9 @@
   "host_permissions": [
     "https://*.youtube.com/*",
     "https://*.youtube-nocookie.com/*",
-    "https://www.googleapis.com/*"
+    "https://www.googleapis.com/*",
+    "https://sponsor.ajay.app/*",
+    "https://translate.googleapis.com/*"
   ],
   "declarative_net_request": {
     "rule_resources": [
