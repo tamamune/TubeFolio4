@@ -3265,27 +3265,111 @@ document.addEventListener('DOMContentLoaded', () => {
   const folderRowMenu = document.getElementById('folderRowMenu');
 
   let folders = [];
+  let folderIconsCache = {};
+
+  function extractFolderIconsMap(list) {
+    const map = {};
+    (Array.isArray(list) ? list : []).forEach(f => {
+      if (f && f.id && typeof f.iconImage === 'string' && f.iconImage.startsWith('data:image/')) {
+        map[f.id] = f.iconImage;
+      }
+    });
+    return map;
+  }
+
+  function hydrateFolderIcons(list, iconsMap) {
+    const map = iconsMap && typeof iconsMap === 'object' ? iconsMap : {};
+    return (Array.isArray(list) ? list : []).map(f => {
+      if (!f || !f.id) return f;
+      if (typeof f.iconImage === 'string' && f.iconImage.startsWith('data:image/')) {
+        return f;
+      }
+      if (typeof map[f.id] === 'string' && map[f.id].startsWith('data:image/')) {
+        return { ...f, iconImage: map[f.id] };
+      }
+      return f;
+    });
+  }
+
+  function saveFoldersToLocalStorage(list) {
+    try {
+      localStorage.setItem('tubeFolio_folders', JSON.stringify(list));
+    } catch (e) {
+      // 容量超過時は PNG 本体を除いた軽量版のみ localStorage に保持する（正本は chrome.storage.local）
+      try {
+        const lite = (Array.isArray(list) ? list : []).map(f => {
+          if (!f || !f.iconImage) return f;
+          const { iconImage, ...rest } = f;
+          return rest;
+        });
+        localStorage.setItem('tubeFolio_folders', JSON.stringify(lite));
+      } catch (_) {}
+    }
+  }
+
   try {
     const raw = JSON.parse(localStorage.getItem('tubeFolio_folders') || '[]');
     if (Array.isArray(raw)) folders = raw.filter(f => f && f.id && f.name);
     folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
+    folderIconsCache = extractFolderIconsMap(folders);
   } catch (e) {}
 
   function saveFolders() {
-    try { localStorage.setItem('tubeFolio_folders', JSON.stringify(folders)); } catch (e) {}
+    folderIconsCache = extractFolderIconsMap(folders);
+    saveFoldersToLocalStorage(folders);
     if (isExtensionEnv && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.set({ tubeFolio_folders: folders }).catch(() => {});
+      chrome.storage.local.set({
+        tubeFolio_folders: folders,
+        tubeFolio_folder_icons: folderIconsCache
+      }).catch(() => {});
     }
     if (typeof scheduleDriveSync === 'function') scheduleDriveSync('folders');
   }
 
   if (isExtensionEnv && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.set({ tubeFolio_folders: folders }).catch(() => {});
+    // 起動時は chrome.storage.local を正本として読み込み、localStorage 由来の不完全データで上書きしない
+    chrome.storage.local.get(['tubeFolio_folders', 'tubeFolio_folder_icons'], (res) => {
+      if (res && res.tubeFolio_folder_icons && typeof res.tubeFolio_folder_icons === 'object' && !Array.isArray(res.tubeFolio_folder_icons)) {
+        folderIconsCache = { ...folderIconsCache, ...res.tubeFolio_folder_icons };
+      }
+      if (res && Array.isArray(res.tubeFolio_folders)) {
+        folders = hydrateFolderIcons(
+          res.tubeFolio_folders.filter(f => f && f.id && f.name),
+          folderIconsCache
+        );
+        folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
+        folderIconsCache = extractFolderIconsMap(folders);
+        saveFoldersToLocalStorage(folders);
+        if (typeof renderFolderNavDropdown === 'function') renderFolderNavDropdown();
+        if (isFolderPageActive && typeof renderFolderPage === 'function') {
+          renderFolderPage();
+          if (folderPageMode === 'manage' && typeof renderFolderManagePage === 'function') renderFolderManagePage();
+        }
+        if (typeof refreshDriveSyncUI === 'function') refreshDriveSyncUI();
+      } else if (folders.length > 0) {
+        // chrome.storage.local が未初期化の場合のみ初回マイグレーションを行う
+        chrome.storage.local.set({
+          tubeFolio_folders: folders,
+          tubeFolio_folder_icons: folderIconsCache
+        }).catch(() => {});
+      }
+    });
     if (chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes.tubeFolio_folders && Array.isArray(changes.tubeFolio_folders.newValue)) {
-          folders = changes.tubeFolio_folders.newValue;
-          try { localStorage.setItem('tubeFolio_folders', JSON.stringify(folders)); } catch (_) {}
+        if (area !== 'local') return;
+        let updated = false;
+        if (changes.tubeFolio_folder_icons && changes.tubeFolio_folder_icons.newValue && typeof changes.tubeFolio_folder_icons.newValue === 'object') {
+          folderIconsCache = { ...folderIconsCache, ...changes.tubeFolio_folder_icons.newValue };
+          updated = true;
+        }
+        if (changes.tubeFolio_folders && Array.isArray(changes.tubeFolio_folders.newValue)) {
+          folders = hydrateFolderIcons(changes.tubeFolio_folders.newValue, folderIconsCache);
+          updated = true;
+        } else if (updated) {
+          folders = hydrateFolderIcons(folders, folderIconsCache);
+        }
+        if (updated) {
+          saveFoldersToLocalStorage(folders);
           if (typeof renderFolderNavDropdown === 'function') renderFolderNavDropdown();
           if (isFolderPageActive && typeof renderFolderPage === 'function') renderFolderPage();
         }
@@ -5100,9 +5184,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return ok;
   }
 
+  let ytPlaylistOrder = [];
+
   function collectSyncData() {
+    const hydratedFolders = hydrateFolderIcons(Array.isArray(folders) ? folders : [], folderIconsCache);
+    const folderIcons = extractFolderIconsMap(hydratedFolders);
     return {
-      folders: Array.isArray(folders) ? folders : [],
+      folders: hydratedFolders,
+      folderIcons,
+      playlistOrder: Array.isArray(ytPlaylistOrder) ? ytPlaylistOrder.filter(Boolean).map(String) : [],
       bookmarks: Array.from(bookmarkedIds),
       bookmarkVideos: bookmarkedVideos && typeof bookmarkedVideos === 'object' ? bookmarkedVideos : {},
       customVideos: Array.isArray(customVideos) ? customVideos : [],
@@ -5145,11 +5235,35 @@ document.addEventListener('DOMContentLoaded', () => {
         if (f && f.id && f.name) prevFolderNameById.set(f.id, f.name);
       });
       if (Array.isArray(data.folders)) {
-        folders = data.folders.filter(f => f && f.id && f.name);
+        const incomingIcons = (data.folderIcons && typeof data.folderIcons === 'object' && !Array.isArray(data.folderIcons))
+          ? data.folderIcons
+          : {};
+        folderIconsCache = { ...folderIconsCache, ...incomingIcons };
+        folders = hydrateFolderIcons(
+          data.folders.filter(f => f && f.id && f.name),
+          folderIconsCache
+        );
         folders.forEach(f => { if (!Array.isArray(f.channelIds)) f.channelIds = []; });
-        try { localStorage.setItem('tubeFolio_folders', JSON.stringify(folders)); } catch (_) {}
+        folderIconsCache = extractFolderIconsMap(folders);
+        saveFoldersToLocalStorage(folders);
         if (isExtensionEnv && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.set({ tubeFolio_folders: folders }).catch(() => {});
+          chrome.storage.local.set({
+            tubeFolio_folders: folders,
+            tubeFolio_folder_icons: folderIconsCache
+          }).catch(() => {});
+        }
+      }
+      if (Array.isArray(data.playlistOrder)) {
+        ytPlaylistOrder = Array.from(new Set(data.playlistOrder.map(id => String(id || '').trim()).filter(Boolean)));
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_playlist_order: ytPlaylistOrder }).catch(() => {});
+        }
+        if (Array.isArray(ytPlaylists) && ytPlaylists.length > 0 && typeof applyPlaylistOrder === 'function') {
+          ytPlaylists = applyPlaylistOrder(ytPlaylists);
+          if (typeof renderPlaylistNavDropdown === 'function') renderPlaylistNavDropdown();
+          if (typeof isPlaylistPageActive !== 'undefined' && isPlaylistPageActive && typeof selectedPlaylistId !== 'undefined' && selectedPlaylistId === '__library__' && typeof renderPlaylistLibraryGrid === 'function') {
+            renderPlaylistLibraryGrid();
+          }
         }
       }
       if (Array.isArray(data.bookmarks)) {
@@ -5342,28 +5456,51 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!wrap) return;
     const data = dataOverride || collectSyncData();
     const folderList = Array.isArray(data.folders) ? data.folders : [];
-    const customIconCount = folderList.filter(f => f && ((f.iconImage && String(f.iconImage).startsWith('data:image/')) || (f.icon && f.icon !== 'folder'))).length;
+    const pngIconCount = folderList.filter(f => f && f.iconImage && String(f.iconImage).startsWith('data:image/')).length;
     const totalFolderChannels = folderList.reduce((sum, f) => sum + (Array.isArray(f.channelIds) ? f.channelIds.length : 0), 0);
-    const tagCount = data.tagStore && data.tagStore.tags ? Object.keys(data.tagStore.tags).length : 0;
+    const playlistOrderCount = Array.isArray(data.playlistOrder) ? data.playlistOrder.length : 0;
+    const bookmarkCount = Array.isArray(data.bookmarks) ? data.bookmarks.length : 0;
+    const bookmarkVideoCacheCount = data.bookmarkVideos && typeof data.bookmarkVideos === 'object' ? Object.keys(data.bookmarkVideos).length : 0;
+    const customVideoCount = Array.isArray(data.customVideos) ? data.customVideos.length : 0;
+    const tagObj = data.tagStore && data.tagStore.tags ? data.tagStore.tags : {};
+    const tagCount = Object.keys(tagObj).length;
+    const pinnedTagCount = Object.values(tagObj).filter(t => t && t.pinned).length;
     const blockedTagCount = data.tagStore && Array.isArray(data.tagStore.blockedTags) ? data.tagStore.blockedTags.length : 0;
-    const assistKwFolders = data.assistSettings && data.assistSettings.folderKeywords
-      ? Object.values(data.assistSettings.folderKeywords).filter(arr => Array.isArray(arr) && arr.length > 0).length
-      : 0;
+    const maxTagsCount = (data.tagStore && Number(data.tagStore.maxTags)) || 200;
+    const assistFk = (data.assistSettings && data.assistSettings.folderKeywords && typeof data.assistSettings.folderKeywords === 'object')
+      ? data.assistSettings.folderKeywords
+      : {};
+    const assistKwFolders = Object.values(assistFk).filter(arr => Array.isArray(arr) && arr.length > 0).length;
+    const assistTotalKeywords = Object.values(assistFk).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+    const assistEnabled = !!(data.assistSettings && data.assistSettings.enabled);
+    const ns = data.notifySettings || {};
+    const notifyEnabled = ns.enabled !== false;
+    const notifyInterval = Number(ns.intervalMinutes) || 10;
     const gs = data.generalSettings || {};
     const themeLabel = gs.theme === 'dark' ? 'ダーク' : 'ライト';
     const playbackLabel = gs.playbackMode === 'youtube' ? 'YouTubeで開く' : gs.playbackMode === 'pip' ? 'PiP' : 'モーダル';
+    const viewModeLabel = gs.viewMode === 'list' ? 'リスト' : 'グリッド';
+    const quickSaveLabel = gs.quickSavePlaylistTitle || gs.quickSavePlaylistId || '未設定';
+    const hoverEnabled = !(gs.channelHoverSettings && gs.channelHoverSettings.enabled === false);
+    const hoverLabel = hoverEnabled ? 'ON' : 'OFF';
+    const ytTools = (gs.ytToolsSettings && typeof gs.ytToolsSettings === 'object') ? gs.ytToolsSettings : {};
 
     const rows = [
-      { name: 'フォルダ・アイコン', value: `${folderList.length} フォルダ（アイコン設定: ${customIconCount}件 / 登録ch: ${totalFolderChannels}件）`, mode: '通常同期' },
-      { name: 'ブックマーク', value: `${(data.bookmarks || []).length} 件`, mode: '通常同期' },
-      { name: 'タグ検索データ', value: `収集タグ ${tagCount} 件 / 除外 ${blockedTagCount} 件`, mode: '常に統合' },
-      { name: '登録補助データ', value: `${data.assistSettings && data.assistSettings.enabled ? 'ON' : 'OFF'}（キーワード設定: ${assistKwFolders}フォルダ）`, mode: '常に統合' },
-      { name: '通知設定・履歴', value: `チャンネル ${(data.notifyChannelIds || []).length}件 / キーワード ${(data.notifyKeywords || []).length}件 / 履歴 ${(data.notificationHistory || []).length}件`, mode: '通常同期' },
-      { name: '環境設定', value: `${themeLabel} / ${playbackLabel} / 動画${gs.videoCols || 4}列・ショート${gs.shortsCols || 6}列`, mode: '通常同期' }
+      { name: 'フォルダ設定・アイコン', value: `フォルダ: ${folderList.length}個 / PNGアイコン: ${pngIconCount}個 / 登録ch: ${totalFolderChannels}件`, mode: '通常同期' },
+      { name: '再生リストの並び順', value: `並び順設定: ${playlistOrderCount} 件`, mode: '通常同期' },
+      { name: 'ブックマーク', value: `${bookmarkCount} 件（詳細キャッシュ: ${bookmarkVideoCacheCount} 件）`, mode: '通常同期' },
+      { name: 'URL追加動画', value: `${customVideoCount} 件`, mode: '通常同期' },
+      { name: 'タグ検索データ', value: `収集タグ ${tagCount} 件（ピン留め ${pinnedTagCount} 件） / 除外 ${blockedTagCount} 件 / 上限 ${maxTagsCount} 件`, mode: '常に統合' },
+      { name: '登録補助データ', value: `${assistEnabled ? 'ON' : 'OFF'}（${assistKwFolders}フォルダ / キーワード ${assistTotalKeywords}個）`, mode: '常に統合' },
+      { name: '通知設定・履歴', value: `通知 ${notifyEnabled ? 'ON' : 'OFF'}（${notifyInterval}分） / チャンネル ${(data.notifyChannelIds || []).length}件 / キーワード ${(data.notifyKeywords || []).length}件 / 履歴 ${(data.notificationHistory || []).length}件`, mode: '通常同期' },
+      { name: '環境設定（表示・再生）', value: `${themeLabel} / ${playbackLabel} / ${viewModeLabel} / 動画${gs.videoCols || 4}列・ショート${gs.shortsCols || 6}列`, mode: '通常同期' },
+      { name: 'フィルタ・並び替え設定', value: `視聴済み非表示: ${gs.hideWatchedVideos ? 'ON' : 'OFF'} / メンバー限定非表示: ${gs.hideMembersOnlyVideos ? 'ON' : 'OFF'} / 並び順: ${gs.sortOrder || 'recommended'}（再生リスト: ${gs.playlistSortOrder || 'recommended'}・${gs.playlistVideoCols || 'auto'}列）`, mode: '通常同期' },
+      { name: 'クイック保存・ホバー設定', value: `クイック保存先: ${quickSaveLabel} / チャンネルホバー: ${hoverLabel}`, mode: '通常同期' },
+      { name: 'YouTube視聴ページ拡張', value: `広告早送り: ${ytTools.adFastForward !== false ? 'ON' : 'OFF'} / SponsorBlock: ${ytTools.sponsorBlock !== false ? 'ON' : 'OFF'} / 自動字幕: ${ytTools.autoSubtitle !== false ? 'ON' : 'OFF'}`, mode: '通常同期' }
     ];
 
     wrap.innerHTML = `<table class="w-full text-left border-collapse text-[11px]">
-      <thead>
+      <thead class="sticky top-0 bg-lenval-surface dark:bg-stone-900 z-10">
         <tr class="border-b border-lenval-border/60 dark:border-stone-800 text-[10px] text-lenval-muted">
           <th class="py-1.5 px-3 font-medium">項目</th>
           <th class="py-1.5 px-2 font-medium">現在の内容</th>
@@ -5765,7 +5902,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let ytPlaylists = [];
   let ytPlaylistsLoaded = false;
   let ytPlaylistsLoading = false;
-  let ytPlaylistOrder = [];
   let isPlaylistPageActive = false;
   let selectedPlaylistId = null;
   let selectedPlaylistTitle = '';
@@ -5786,6 +5922,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isExtensionEnv && chrome.storage && chrome.storage.local) {
       chrome.storage.local.set({ tubeFolio_playlist_order: ytPlaylistOrder });
     }
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('playlistOrder');
   }
 
   // 起動時にキャッシュ済みチャンネル一覧・再生リスト順・クイック保存先を読み込む
@@ -5825,6 +5962,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateQuickSaveButtonsUI();
       }
       syncQuickSavePlaylistVideoIds();
+      if (typeof refreshDriveSyncUI === 'function') refreshDriveSyncUI();
     });
   }
 

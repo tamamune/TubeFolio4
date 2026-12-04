@@ -3396,8 +3396,38 @@ function normalizeSyncData(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const ns = src.notifySettings && typeof src.notifySettings === 'object' ? src.notifySettings : null;
   const mins = ns ? Number(ns.intervalMinutes) : 10;
+
+  // フォルダアイコンマップ（data:image/ で始まる Data URL のみ保持）
+  const folderIcons = {};
+  if (src.folderIcons && typeof src.folderIcons === 'object' && !Array.isArray(src.folderIcons)) {
+    Object.entries(src.folderIcons).forEach(([fid, val]) => {
+      if (fid && typeof val === 'string' && val.startsWith('data:image/')) {
+        folderIcons[fid] = val;
+      }
+    });
+  }
+  const rawFolders = Array.isArray(src.folders) ? src.folders : [];
+  const folders = rawFolders.map(f => {
+    if (!f || !f.id) return f;
+    if (typeof f.iconImage === 'string' && f.iconImage.startsWith('data:image/')) {
+      folderIcons[f.id] = f.iconImage;
+      return f;
+    }
+    if (folderIcons[f.id]) {
+      return { ...f, iconImage: folderIcons[f.id] };
+    }
+    return f;
+  });
+
+  // 再生リストの並び順（重複排除した文字列配列）
+  const playlistOrder = Array.isArray(src.playlistOrder)
+    ? Array.from(new Set(src.playlistOrder.map(id => String(id || '').trim()).filter(Boolean)))
+    : [];
+
   return {
-    folders: Array.isArray(src.folders) ? src.folders : [],
+    folders,
+    folderIcons,
+    playlistOrder,
     bookmarks: Array.isArray(src.bookmarks) ? src.bookmarks : [],
     bookmarkVideos: src.bookmarkVideos && typeof src.bookmarkVideos === 'object' && !Array.isArray(src.bookmarkVideos) ? src.bookmarkVideos : {},
     customVideos: Array.isArray(src.customVideos) ? src.customVideos : [],
@@ -3423,7 +3453,7 @@ function isSyncDataEmpty(data) {
   const assistKwCount = d.assistSettings && d.assistSettings.folderKeywords
     ? Object.values(d.assistSettings.folderKeywords).filter(arr => Array.isArray(arr) && arr.length > 0).length
     : 0;
-  return d.folders.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0 && assistKwCount === 0;
+  return d.folders.length === 0 && d.playlistOrder.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0 && assistKwCount === 0;
 }
 
 function mergeTagStores(storeA, storeB) {
@@ -3468,22 +3498,33 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
   });
   const folderMap = new Map();
   const mergedFolders = [];
+  const mergedFolderIcons = {};
   local.folders.forEach(f => {
     if (f && f.id && !folderMap.has(f.id)) {
       const rf = remoteFolderById.get(f.id);
-      const mergedFolder = (!f.iconImage && rf && rf.iconImage)
-        ? { ...f, iconImage: rf.iconImage }
+      const fallbackImg = (remote.folderIcons && remote.folderIcons[f.id]) || (rf && rf.iconImage) || null;
+      const mergedFolder = (!f.iconImage && fallbackImg)
+        ? { ...f, iconImage: fallbackImg }
         : f;
       folderMap.set(f.id, mergedFolder);
       mergedFolders.push(mergedFolder);
+      if (mergedFolder.iconImage && String(mergedFolder.iconImage).startsWith('data:image/')) {
+        mergedFolderIcons[f.id] = mergedFolder.iconImage;
+      }
     }
   });
   remote.folders.forEach(f => {
     if (f && f.id && !folderMap.has(f.id)) {
       folderMap.set(f.id, f);
       mergedFolders.push(f);
+      if (f.iconImage && String(f.iconImage).startsWith('data:image/')) {
+        mergedFolderIcons[f.id] = f.iconImage;
+      }
     }
   });
+
+  // 再生リストの並び順: ローカル優先で重複排除し、リモートのみのIDを末尾に追加
+  const mergedPlaylistOrder = Array.from(new Set([...(local.playlistOrder || []), ...(remote.playlistOrder || [])]));
 
   // bookmarks: Set で結合
   const mergedBookmarks = Array.from(new Set([...local.bookmarks, ...remote.bookmarks]));
@@ -3541,6 +3582,8 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
 
   return {
     folders: mergedFolders,
+    folderIcons: mergedFolderIcons,
+    playlistOrder: mergedPlaylistOrder,
     bookmarks: mergedBookmarks,
     bookmarkVideos: mergedBookmarkVideos,
     customVideos: mergedCustom,

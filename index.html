@@ -1557,6 +1557,9 @@
                 <option value="100">100件</option>
                 <option value="200" selected>200件</option>
                 <option value="500">500件</option>
+                <option value="1000">1000件</option>
+                <option value="2000">2000件</option>
+                <option value="3000">3000件</option>
               </select>
             </label>
           </div>
@@ -1788,10 +1791,10 @@
                 <span class="text-[11px] font-semibold">Google Drive 共有データ一覧</span>
                 <span class="text-[10px] text-lenval-muted">ローカル・クラウド共有対象</span>
               </div>
-              <div id="driveSyncDetailsTableWrap" class="max-h-56 overflow-y-auto thin-scrollbar"></div>
+              <div id="driveSyncDetailsTableWrap" class="max-h-80 overflow-y-auto thin-scrollbar"></div>
             </div>
             <p class="text-[10px] text-lenval-muted dark:text-stone-500 leading-relaxed">
-              ※ フォルダアイコン・環境設定・タグ検索・登録補助も同期対象です（YouTube 自動取得キャッシュのみ対象外）。
+              ※ フォルダ設定・PNGアイコン・再生リスト順・環境設定・タグ検索・登録補助・通知設定などすべて同期対象です（YouTube 自動取得キャッシュのみ対象外）。
             </p>
           </div>
 
@@ -1847,13 +1850,13 @@
               </div>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
-                <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
-                <span>ローカルからアップロード</span>
-              </button>
               <button id="driveComparePullBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
                 <i data-lucide="download" class="w-3.5 h-3.5 flex-shrink-0"></i>
                 <span>GoogleDriveからダウンロード</span>
+              </button>
+              <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                <span>ローカルからアップロード</span>
               </button>
             </div>
             <button id="driveCompareCancelBtn" type="button" class="w-full py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-stone-200 text-[11px] transition-colors cursor-pointer">
