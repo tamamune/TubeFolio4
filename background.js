@@ -3245,7 +3245,9 @@ async function getDriveStatus() {
   const config = (res && res[DRIVE_KEYS.CONFIG]) || {};
   const auth = (res && res[DRIVE_KEYS.AUTH]) || {};
   const meta = (res && res[DRIVE_KEYS.META]) || {};
-  const redirectUri = chrome.identity && chrome.identity.getRedirectURL ? chrome.identity.getRedirectURL() : '';
+  const redirectUri = (chrome.identity && chrome.identity.getRedirectURL)
+    ? chrome.identity.getRedirectURL()
+    : `https://${chrome.runtime.id}.chromiumapp.org/`;
   return {
     redirectUri,
     clientId: config.clientId || '',
@@ -3283,6 +3285,85 @@ function parseOAuthFragment(redirectUrl) {
     hashIdx !== -1 ? redirectUrl.slice(hashIdx + 1) : (queryIdx !== -1 ? redirectUrl.slice(queryIdx + 1) : '')
   );
   return params;
+}
+
+// モバイル版など launchWebAuthFlow がウィンドウを作れない環境向けのタブベース OAuth フォールバック
+function launchTabWebAuthFlow(authUrl, redirectUri) {
+  return new Promise((resolve, reject) => {
+    if (!chrome.tabs || !chrome.tabs.create || !chrome.tabs.onUpdated) {
+      reject(new Error('chrome.tabs API が利用できません'));
+      return;
+    }
+
+    let authTabId = null;
+    let originTabId = null;
+    let settled = false;
+
+    const cleanup = () => {
+      try { chrome.tabs.onUpdated.removeListener(onUpdated); } catch (_) {}
+      try { chrome.tabs.onRemoved.removeListener(onRemoved); } catch (_) {}
+      clearTimeout(timer);
+    };
+
+    const finishResolve = (url) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (authTabId !== null) {
+        chrome.tabs.remove(authTabId, () => { void chrome.runtime.lastError; });
+      }
+      if (originTabId !== null) {
+        chrome.tabs.update(originTabId, { active: true }, () => { void chrome.runtime.lastError; });
+      }
+      resolve(url);
+    };
+
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onUpdated = (tabId, changeInfo, tab) => {
+      if (settled || authTabId === null || tabId !== authTabId) return;
+      const candidateUrl = changeInfo.url || (tab && tab.url) || '';
+      if (candidateUrl && candidateUrl.startsWith(redirectUri)) {
+        finishResolve(candidateUrl);
+      }
+    };
+
+    const onRemoved = (tabId) => {
+      if (settled || authTabId === null || tabId !== authTabId) return;
+      finishReject(new Error('Google 認証がキャンセルされました'));
+    };
+
+    const timer = setTimeout(() => {
+      if (authTabId !== null) {
+        chrome.tabs.remove(authTabId, () => { void chrome.runtime.lastError; });
+      }
+      finishReject(new Error('Google 認証がタイムアウトしました'));
+    }, 5 * 60 * 1000);
+
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
+      if (!chrome.runtime.lastError && Array.isArray(tabs) && tabs[0] && tabs[0].id) {
+        originTabId = tabs[0].id;
+      }
+      chrome.tabs.create({ url: authUrl, active: true }, (createdTab) => {
+        if (chrome.runtime.lastError || !createdTab || !createdTab.id) {
+          finishReject(new Error((chrome.runtime.lastError && chrome.runtime.lastError.message) || '認証タブを開けませんでした'));
+          return;
+        }
+        authTabId = createdTab.id;
+        if (createdTab.url && createdTab.url.startsWith(redirectUri)) {
+          finishResolve(createdTab.url);
+        }
+      });
+    });
+  });
 }
 
 async function refreshDriveAccessToken(interactive) {
@@ -3327,11 +3408,9 @@ async function refreshDriveAccessToken(interactive) {
     }
   }
 
-  if (!chrome.identity || !chrome.identity.launchWebAuthFlow) {
-    throw new Error('chrome.identity API が利用できません');
-  }
-
-  const redirectUri = chrome.identity.getRedirectURL();
+  const redirectUri = (chrome.identity && chrome.identity.getRedirectURL)
+    ? chrome.identity.getRedirectURL()
+    : `https://${chrome.runtime.id}.chromiumapp.org/`;
   const useCodeFlow = !!config.clientSecret;
   const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   authUrl.searchParams.set('client_id', clientId);
@@ -3346,10 +3425,27 @@ async function refreshDriveAccessToken(interactive) {
     if (interactive) authUrl.searchParams.set('prompt', 'select_account');
   }
 
-  const responseUrl = await chrome.identity.launchWebAuthFlow({
-    url: authUrl.toString(),
-    interactive: !!interactive
-  });
+  let responseUrl = '';
+  if (chrome.identity && chrome.identity.launchWebAuthFlow) {
+    try {
+      responseUrl = await chrome.identity.launchWebAuthFlow({
+        url: authUrl.toString(),
+        interactive: !!interactive
+      });
+    } catch (webAuthErr) {
+      const msg = (webAuthErr && webAuthErr.message) ? webAuthErr.message : String(webAuthErr || '');
+      const isWindowUnsupported = /browser window|not supported|not implemented|could not create|cannot create|window/i.test(msg);
+      if (interactive && isWindowUnsupported) {
+        responseUrl = await launchTabWebAuthFlow(authUrl.toString(), redirectUri);
+      } else {
+        throw webAuthErr;
+      }
+    }
+  } else if (interactive) {
+    responseUrl = await launchTabWebAuthFlow(authUrl.toString(), redirectUri);
+  } else {
+    throw new Error('chrome.identity API が利用できません');
+  }
   if (!responseUrl) {
     throw new Error('Google 認証がキャンセルされました');
   }
