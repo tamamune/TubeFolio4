@@ -39,15 +39,6 @@
     "https://sponsor.ajay.app/*",
     "https://translate.googleapis.com/*"
   ],
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "ruleset_youtube",
-        "enabled": true,
-        "path": "rules_youtube.json"
-      }
-    ]
-  },
   "background": {
     "service_worker": "background.js"
   },

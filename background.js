@@ -2,6 +2,69 @@
 // TubeFolio - Background Service Worker (Manifest V3 - Real Data & Hot Reload)
 // =================================================================
 
+// 0. YouTube用ヘッダー書き換えルールを動的登録 (_metadata フォルダ生成回避のため)
+function setupYouTubeHeaderRules() {
+  try {
+    if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateDynamicRules) {
+      return;
+    }
+    const rules = [
+      {
+        id: 1,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'Referer', operation: 'set', value: 'https://tubefolio.app/' }
+          ]
+        },
+        condition: {
+          urlFilter: '||youtube.com/embed/',
+          resourceTypes: ['sub_frame']
+        }
+      },
+      {
+        id: 2,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'Referer', operation: 'set', value: 'https://tubefolio.app/' }
+          ]
+        },
+        condition: {
+          urlFilter: '||youtube-nocookie.com/embed/',
+          resourceTypes: ['sub_frame']
+        }
+      },
+      {
+        id: 3,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'Referer', operation: 'set', value: 'https://www.youtube.com/' },
+            { header: 'Origin', operation: 'set', value: 'https://www.youtube.com' }
+          ]
+        },
+        condition: {
+          urlFilter: '||youtube.com/youtubei/',
+          resourceTypes: ['xmlhttprequest']
+        }
+      }
+    ];
+    const res = chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds: [1, 2, 3],
+      addRules: rules
+    });
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {});
+    }
+  } catch (e) {}
+}
+
+setupYouTubeHeaderRules();
+
 // 1. 拡張機能再起動時の自動タブオープン処理
 chrome.storage.local.get(['tubeFolio_open_after_reload'], (result) => {
   if (result && result.tubeFolio_open_after_reload) {
@@ -12,6 +75,7 @@ chrome.storage.local.get(['tubeFolio_open_after_reload'], (result) => {
 
 // 2. 拡張機能インストール / 更新時の初期化
 chrome.runtime.onInstalled.addListener(() => {
+  setupYouTubeHeaderRules();
   try {
     chrome.contextMenus.removeAll(() => {
       if (chrome.runtime.lastError) return;
@@ -35,6 +99,12 @@ chrome.runtime.onInstalled.addListener(() => {
   });
   console.log('TubeFolio extension reloaded & ready.');
 });
+
+if (chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    setupYouTubeHeaderRules();
+  });
+}
 
 // =================================================================
 // 3. ツールバーアイコンクリック時: 拡張機能を更新してからタブを開く
@@ -65,7 +135,7 @@ function openOrRefreshTubeFolioTab() {
         chrome.tabs.update(existingTab.id, { active: true }, () => {
           if (chrome.runtime.lastError) {}
         });
-        if (existingTab.windowId) {
+        if (existingTab.windowId && chrome.windows && chrome.windows.update) {
           chrome.windows.update(existingTab.windowId, { focused: true }, () => {
             if (chrome.runtime.lastError) {}
           });
@@ -3928,39 +3998,41 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
 }
 
 // コンテキストメニュークリック時の挙動 (YouTube動画の自動保存)
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'add-to-tubefolio') {
-    const targetUrl = info.linkUrl || info.pageUrl || '';
-    const idMatch = targetUrl.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
+if (chrome.contextMenus && chrome.contextMenus.onClicked) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === 'add-to-tubefolio') {
+      const targetUrl = info.linkUrl || info.pageUrl || '';
+      const idMatch = targetUrl.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
 
-    if (idMatch) {
-      const videoId = idMatch[1];
-      const videoTitle = tab && tab.title ? tab.title.replace(' - YouTube', '') : '追加されたYouTube動画';
+      if (idMatch) {
+        const videoId = idMatch[1];
+        const videoTitle = tab && tab.title ? tab.title.replace(' - YouTube', '') : '追加されたYouTube動画';
 
-      chrome.storage.local.get(['tubeFolio_custom_videos', DRIVE_KEYS.SNAPSHOT, DRIVE_KEYS.META, DRIVE_KEYS.AUTH], (result) => {
-        const list = (result && result.tubeFolio_custom_videos) || [];
-        list.unshift({
-          id: videoId,
-          title: videoTitle,
-          channel: 'Web Import',
-          category: 'architecture',
-          addedAt: new Date().toISOString()
+        chrome.storage.local.get(['tubeFolio_custom_videos', DRIVE_KEYS.SNAPSHOT, DRIVE_KEYS.META, DRIVE_KEYS.AUTH], (result) => {
+          const list = (result && result.tubeFolio_custom_videos) || [];
+          list.unshift({
+            id: videoId,
+            title: videoTitle,
+            channel: 'Web Import',
+            category: 'architecture',
+            addedAt: new Date().toISOString()
+          });
+          const nowIso = new Date().toISOString();
+          const prevSnap = (result && result[DRIVE_KEYS.SNAPSHOT]) || { data: {} };
+          const nextData = normalizeSyncData({ ...(prevSnap.data || {}), customVideos: list });
+          const prevMeta = (result && result[DRIVE_KEYS.META]) || {};
+          const auth = (result && result[DRIVE_KEYS.AUTH]) || {};
+          chrome.storage.local.set({
+            tubeFolio_custom_videos: list,
+            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: nextData },
+            [DRIVE_KEYS.META]: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
+          }, () => {
+            if (auth.connected) {
+              performDriveSync({ mode: 'push', localData: nextData, localUpdatedAt: nowIso, interactive: false }).catch(() => {});
+            }
+          });
         });
-        const nowIso = new Date().toISOString();
-        const prevSnap = (result && result[DRIVE_KEYS.SNAPSHOT]) || { data: {} };
-        const nextData = normalizeSyncData({ ...(prevSnap.data || {}), customVideos: list });
-        const prevMeta = (result && result[DRIVE_KEYS.META]) || {};
-        const auth = (result && result[DRIVE_KEYS.AUTH]) || {};
-        chrome.storage.local.set({
-          tubeFolio_custom_videos: list,
-          [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: nextData },
-          [DRIVE_KEYS.META]: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
-        }, () => {
-          if (auth.connected) {
-            performDriveSync({ mode: 'push', localData: nextData, localUpdatedAt: nowIso, interactive: false }).catch(() => {});
-          }
-        });
-      });
+      }
     }
-  }
-});
+  });
+}
