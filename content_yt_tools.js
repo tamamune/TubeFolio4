@@ -11,7 +11,16 @@
 (() => {
   if (!window.location.hostname.includes('youtube.com')) return;
 
-  let settings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true };
+  let settings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true, closeChapterOnSelect: false };
+  let uiSettings = {
+    commentVisible: true,
+    commentPosition: 'right',
+    commentManualLeft: null,
+    commentManualTop: null,
+    commentFontSize: 12,
+    commentScrollSpeed: 1,
+    commentEndBehavior: 'loop'
+  };
   let currentVideoId = '';
   let currentChannelId = '';
   let sbSegments = [];
@@ -21,6 +30,8 @@
   let currentLangIsJa = null;
   let commentOverlayOpen = false;
   let commentOverlaySide = 'right';
+  let commentScrollAccum = 0;
+  let commentFinishedForVideo = '';
   let tsItemsCache = [];
   let apiChaptersCache = [];
   let apiCommentsCache = [];
@@ -48,15 +59,38 @@
     filler: 'つなぎ'
   };
 
+  function saveUiSettings() {
+    try {
+      chrome.storage.local.set({ tubeFolio_yt_tools_ui_settings: uiSettings }).catch(() => {});
+    } catch (_) {}
+  }
+
   function loadSettings() {
     try {
-      chrome.storage.local.get(['tubeFolio_yt_tools_settings'], (res) => {
+      chrome.storage.local.get(['tubeFolio_yt_tools_settings', 'tubeFolio_yt_tools_ui_settings'], (res) => {
         if (res && res.tubeFolio_yt_tools_settings) {
           settings = {
             adFastForward: res.tubeFolio_yt_tools_settings.adFastForward !== false,
             sponsorBlock: res.tubeFolio_yt_tools_settings.sponsorBlock !== false,
-            autoSubtitle: res.tubeFolio_yt_tools_settings.autoSubtitle !== false
+            autoSubtitle: res.tubeFolio_yt_tools_settings.autoSubtitle !== false,
+            closeChapterOnSelect: !!res.tubeFolio_yt_tools_settings.closeChapterOnSelect
           };
+        }
+        if (res && res.tubeFolio_yt_tools_ui_settings) {
+          const u = res.tubeFolio_yt_tools_ui_settings;
+          uiSettings = {
+            commentVisible: u.commentVisible !== false,
+            commentPosition: (u.commentPosition === 'left' || u.commentPosition === 'manual') ? u.commentPosition : 'right',
+            commentManualLeft: typeof u.commentManualLeft === 'number' ? u.commentManualLeft : null,
+            commentManualTop: typeof u.commentManualTop === 'number' ? u.commentManualTop : null,
+            commentFontSize: Math.min(24, Math.max(10, Number(u.commentFontSize) || 12)),
+            commentScrollSpeed: typeof u.commentScrollSpeed === 'number' ? u.commentScrollSpeed : 1,
+            commentEndBehavior: u.commentEndBehavior === 'hide' ? 'hide' : 'loop'
+          };
+          commentOverlaySide = uiSettings.commentPosition === 'left' ? 'left' : 'right';
+          if (window.location.pathname === '/watch') {
+            toggleCommentOverlay(uiSettings.commentVisible);
+          }
         }
       });
     } catch (_) {}
@@ -69,7 +103,8 @@
         settings = {
           adFastForward: nv.adFastForward !== false,
           sponsorBlock: nv.sponsorBlock !== false,
-          autoSubtitle: nv.autoSubtitle !== false
+          autoSubtitle: nv.autoSubtitle !== false,
+          closeChapterOnSelect: !!nv.closeChapterOnSelect
         };
         renderSponsorBar();
       }
@@ -349,13 +384,26 @@
     document.querySelectorAll('.tf-yt-popup').forEach(el => el.remove());
   }
 
-  function createPopupNearBtn(btn, titleText) {
+  function isPopupOpenFor(btn) {
+    if (!btn || !btn.id) return false;
+    return !!document.querySelector(`.tf-yt-popup[data-popup-owner="${btn.id}"]`);
+  }
+
+  function createPopupNearBtn(btn, titleText, options = {}) {
     closeAllPopups();
     const pop = document.createElement('div');
     pop.className = 'tf-yt-popup';
-    const rect = btn.getBoundingClientRect();
-    pop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
-    pop.style.bottom = `${Math.max(60, window.innerHeight - rect.top + 8)}px`;
+    if (btn && btn.id) pop.setAttribute('data-popup-owner', btn.id);
+    if (options.placement === 'right') {
+      pop.style.right = '16px';
+      pop.style.top = '72px';
+      pop.style.bottom = 'auto';
+      pop.style.maxHeight = 'calc(100vh - 144px)';
+    } else {
+      const rect = btn.getBoundingClientRect();
+      pop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+      pop.style.bottom = `${Math.max(60, window.innerHeight - rect.top + 8)}px`;
+    }
     pop.innerHTML = `
       <div class="tf-yt-popup-head">
         <span>${escapeHtml(titleText)}</span>
@@ -424,15 +472,41 @@
     }
   }
 
-  function fetchWatchDetails(vid) {
-    apiChaptersCache = [];
-    apiCommentsCache = [];
+  function seekVideoTo(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const player = document.getElementById('movie_player');
+    if (player && typeof player.seekTo === 'function') {
+      try {
+        player.seekTo(s, true);
+        if (typeof player.playVideo === 'function') player.playVideo();
+        return;
+      } catch (_) {}
+    }
+    const v = document.querySelector('video.html5-main-video');
+    if (v) {
+      v.currentTime = s;
+      v.play().catch(() => {});
+    }
+  }
+
+  function fetchWatchDetails(vid, retry = 0) {
+    if (retry === 0) {
+      apiChaptersCache = [];
+      apiCommentsCache = [];
+    }
     chrome.runtime.sendMessage({ action: 'FETCH_VIDEO_WATCH_DETAILS', videoId: vid }, (res) => {
-      if (vid !== currentVideoId || !res || !res.success) return;
+      if (vid !== currentVideoId) return;
+      if (!res || !res.success) {
+        if (retry < 2) setTimeout(() => fetchWatchDetails(vid, retry + 1), 2000);
+        return;
+      }
       apiChaptersCache = Array.isArray(res.chapters) ? res.chapters : [];
       apiCommentsCache = Array.isArray(res.comments) ? res.comments : [];
       collectTimestamps();
       if (commentOverlayOpen) renderCommentOverlayContent();
+      if (apiChaptersCache.length === 0 && apiCommentsCache.length === 0 && retry < 2) {
+        setTimeout(() => fetchWatchDetails(vid, retry + 1), 2000);
+      }
     });
   }
 
@@ -464,19 +538,23 @@
       return;
     }
 
-    const sig = `${currentVideoId}:${sourceList.length}:${sourceList[0].text.slice(0, 20)}`;
+    const sig = `${currentVideoId}:${sourceList.length}:${sourceList[0].text.slice(0, 20)}:${uiSettings.commentFontSize}`;
     if (sig === lastOverlayRenderSig) return;
     lastOverlayRenderSig = sig;
 
+    const fs = uiSettings.commentFontSize || 12;
     listEl.innerHTML = '';
+    const topSpacer = document.createElement('div');
+    topSpacer.style.cssText = 'height:100%;flex-shrink:0;pointer-events:none;';
+    listEl.appendChild(topSpacer);
     sourceList.slice(0, 60).forEach((item) => {
       const row = document.createElement('div');
       row.className = 'tf-co-item';
       row.innerHTML = `
         <img class="tf-co-avatar" src="${escapeHtml(item.avatar || '')}" alt="">
         <div style="min-width:0;flex:1;">
-          <div class="tf-co-author" style="font-weight:700;font-size:11px;color:#e4e4e7;margin-bottom:1px;">${escapeHtml(item.author)}</div>
-          <div class="tf-co-body" style="font-size:12px;line-height:1.45;color:#ffffff;word-break:break-word;">${escapeHtml(item.text)}</div>
+          <div class="tf-co-author" style="font-weight:700;font-size:${Math.max(10, fs - 1)}px;color:#e4e4e7;margin-bottom:1px;">${escapeHtml(item.author)}</div>
+          <div class="tf-co-body" style="font-size:${fs}px;line-height:1.45;color:#ffffff;word-break:break-word;">${escapeHtml(item.text)}</div>
         </div>
       `;
       listEl.appendChild(row);
@@ -501,6 +579,30 @@
         });
       }
     });
+    const bottomSpacer = document.createElement('div');
+    bottomSpacer.style.cssText = 'height:100%;flex-shrink:0;pointer-events:none;';
+    listEl.appendChild(bottomSpacer);
+    listEl.scrollTop = 0;
+  }
+
+  function applyCommentOverlayPosition(overlay) {
+    if (!overlay) return;
+    if (uiSettings.commentPosition === 'manual' && typeof uiSettings.commentManualLeft === 'number' && typeof uiSettings.commentManualTop === 'number') {
+      overlay.className = '';
+      overlay.style.right = 'auto';
+      overlay.style.left = `${uiSettings.commentManualLeft}px`;
+      overlay.style.top = `${uiSettings.commentManualTop}px`;
+    } else if (uiSettings.commentPosition === 'left') {
+      overlay.style.left = '';
+      overlay.style.right = '';
+      overlay.style.top = '12px';
+      overlay.className = 'tf-side-left';
+    } else {
+      overlay.style.left = '';
+      overlay.style.right = '';
+      overlay.style.top = '12px';
+      overlay.className = 'tf-side-right';
+    }
   }
 
   function toggleCommentOverlay(force) {
@@ -515,52 +617,43 @@
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.id = 'tf-comment-overlay';
-      overlay.className = commentOverlaySide === 'left' ? 'tf-side-left' : 'tf-side-right';
-      overlay.innerHTML = `
-        <div class="tf-co-head">
-          <span>コメント</span>
-          <div style="display:flex;gap:4px;">
-            <button type="button" class="tf-co-btn" data-co-pos="left">左</button>
-            <button type="button" class="tf-co-btn" data-co-pos="right">右</button>
-            <button type="button" class="tf-co-btn" data-co-close>✕</button>
-          </div>
-        </div>
-        <div class="tf-co-list"></div>
-      `;
-      overlay.querySelector('[data-co-close]').addEventListener('click', () => toggleCommentOverlay(false));
-      overlay.querySelectorAll('[data-co-pos]').forEach(b => {
-        b.addEventListener('click', () => {
-          commentOverlaySide = b.getAttribute('data-co-pos');
-          overlay.style.left = '';
-          overlay.style.right = '';
-          overlay.style.top = '12px';
-          overlay.className = commentOverlaySide === 'left' ? 'tf-side-left' : 'tf-side-right';
-        });
-      });
+      applyCommentOverlayPosition(overlay);
+      overlay.innerHTML = `<div class="tf-co-list"></div>`;
 
-      const head = overlay.querySelector('.tf-co-head');
-      let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
-      head.addEventListener('mousedown', (e) => {
-        if (e.target.closest('button')) return;
+      let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+      overlay.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
         dragging = true;
+        moved = false;
         const pRect = player.getBoundingClientRect();
         const oRect = overlay.getBoundingClientRect();
         startX = e.clientX;
         startY = e.clientY;
         origLeft = oRect.left - pRect.left;
         origTop = oRect.top - pRect.top;
-        overlay.className = '';
-        overlay.style.right = 'auto';
-        overlay.style.left = `${origLeft}px`;
-        overlay.style.top = `${origTop}px`;
-        e.preventDefault();
       });
       window.addEventListener('mousemove', (e) => {
         if (!dragging) return;
-        overlay.style.left = `${Math.max(0, origLeft + (e.clientX - startX))}px`;
-        overlay.style.top = `${Math.max(0, origTop + (e.clientY - startY))}px`;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        moved = true;
+        overlay.className = '';
+        overlay.style.right = 'auto';
+        const nextLeft = Math.max(0, origLeft + dx);
+        const nextTop = Math.max(0, origTop + dy);
+        overlay.style.left = `${nextLeft}px`;
+        overlay.style.top = `${nextTop}px`;
+        uiSettings.commentPosition = 'manual';
+        uiSettings.commentManualLeft = nextLeft;
+        uiSettings.commentManualTop = nextTop;
       });
-      window.addEventListener('mouseup', () => { dragging = false; });
+      window.addEventListener('mouseup', () => {
+        if (dragging) {
+          dragging = false;
+          if (moved) saveUiSettings();
+        }
+      });
 
       player.appendChild(overlay);
     }
@@ -848,7 +941,8 @@
     tsBtn.style.display = tsItemsCache.length > 0 ? 'inline-flex' : 'none';
     tsBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const pop = createPopupNearBtn(tsBtn, `タイムスタンプ / チャプター (${tsItemsCache.length}件)`);
+      if (isPopupOpenFor(tsBtn)) { closeAllPopups(); return; }
+      const pop = createPopupNearBtn(tsBtn, `タイムスタンプ / チャプター (${tsItemsCache.length}件)`, { placement: 'right' });
       const body = pop.querySelector('.tf-yt-popup-body');
       const commentItems = tsItemsCache.filter(it => it.source === 'comment');
       const chapterItems = tsItemsCache.filter(it => it.source === 'chapter');
@@ -863,10 +957,11 @@
           const row = document.createElement('div');
           row.className = 'tf-yt-row';
           row.innerHTML = `<span class="tf-yt-time">${escapeHtml(item.timeStr)}</span><span class="tf-ts-label" style="flex:1;line-height:1.4;">${escapeHtml(item.label)}</span>`;
-          row.addEventListener('click', () => {
-            const v = document.querySelector('video.html5-main-video');
-            if (v) { v.currentTime = item.sec; v.play(); }
-            pop.remove();
+          row.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            seekVideoTo(item.sec);
+            if (settings.closeChapterOnSelect) pop.remove();
           });
           body.appendChild(row);
           if (!/[\u3040-\u309F\u30A0-\u30FF]/.test(item.label)) {
@@ -888,12 +983,121 @@
       appendGroup('チャプター', chapterItems);
     });
 
-    const coBtn = makeBtn('tf-btn-comments', 'コメントを画面内に表示', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>');
-    coBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleCommentOverlay(); });
+    const coBtn = makeBtn('tf-btn-comments', 'コメント設定', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>');
+    coBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isPopupOpenFor(coBtn)) { closeAllPopups(); return; }
+      const pop = createPopupNearBtn(coBtn, 'コメント設定');
+      const body = pop.querySelector('.tf-yt-popup-body');
+      body.style.padding = '10px 12px';
+
+      const renderMenu = () => {
+        const pos = uiSettings.commentPosition || 'right';
+        const fs = uiSettings.commentFontSize || 12;
+        const spd = uiSettings.commentScrollSpeed;
+        const speedOptions = [
+          { val: 0, label: '停止' },
+          { val: 0.5, label: '0.5x' },
+          { val: 1, label: '1x' },
+          { val: 1.5, label: '1.5x' },
+          { val: 2, label: '2x' },
+          { val: 3, label: '3x' }
+        ];
+        body.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-weight:600;">コメント表示</span>
+              <button type="button" id="tf-cs-vis" style="padding:4px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:${uiSettings.commentVisible ? '#2563eb' : 'rgba(255,255,255,0.08)'};color:#fff;cursor:pointer;font-size:11px;font-weight:600;">${uiSettings.commentVisible ? '表示中 (ON)' : '非表示 (OFF)'}</button>
+            </div>
+            <div>
+              <div style="font-weight:600;margin-bottom:6px;">コメント位置</div>
+              <div style="display:flex;gap:6px;">
+                ${['left', 'right', 'manual'].map(p => {
+                  const lbl = p === 'left' ? '左' : p === 'right' ? '右' : '手動';
+                  const active = pos === p;
+                  return `<button type="button" data-cs-pos="${p}" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:${active ? '#2563eb' : 'rgba(255,255,255,0.06)'};color:#fff;cursor:pointer;font-size:11px;">${lbl}</button>`;
+                }).join('')}
+              </div>
+              <div style="font-size:10px;color:#a1a1aa;margin-top:4px;">※「手動」は画面上のコメント欄をドラッグして移動</div>
+            </div>
+            <div>
+              <div style="font-weight:600;margin-bottom:6px;">コメント終了時</div>
+              <div style="display:flex;gap:6px;">
+                ${[
+                  { val: 'loop', lbl: 'ループ' },
+                  { val: 'hide', lbl: 'コメントを消す' }
+                ].map(o => {
+                  const active = (uiSettings.commentEndBehavior || 'loop') === o.val;
+                  return `<button type="button" data-cs-end="${o.val}" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:${active ? '#2563eb' : 'rgba(255,255,255,0.06)'};color:#fff;cursor:pointer;font-size:11px;">${o.lbl}</button>`;
+                }).join('')}
+              </div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-weight:600;margin-bottom:6px;">
+                <span>文字サイズ</span>
+                <span style="font-family:monospace;color:#93c5fd;">${fs}px</span>
+              </div>
+              <input id="tf-cs-fs" type="range" min="10" max="24" step="1" value="${fs}" style="width:100%;cursor:pointer;">
+            </div>
+            <div>
+              <div style="font-weight:600;margin-bottom:6px;">スクロール速度</div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${speedOptions.map(o => {
+                  const active = Number(spd) === o.val;
+                  return `<button type="button" data-cs-spd="${o.val}" style="flex:1;min-width:40px;padding:4px 6px;border-radius:7px;border:1px solid rgba(255,255,255,0.16);background:${active ? '#2563eb' : 'rgba(255,255,255,0.06)'};color:#fff;cursor:pointer;font-size:10px;">${o.label}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+        body.querySelector('#tf-cs-vis').addEventListener('click', () => {
+          uiSettings.commentVisible = !uiSettings.commentVisible;
+          if (uiSettings.commentVisible) commentFinishedForVideo = '';
+          saveUiSettings();
+          toggleCommentOverlay(uiSettings.commentVisible);
+          renderMenu();
+        });
+        body.querySelectorAll('[data-cs-end]').forEach(b => {
+          b.addEventListener('click', () => {
+            uiSettings.commentEndBehavior = b.getAttribute('data-cs-end') === 'hide' ? 'hide' : 'loop';
+            saveUiSettings();
+            renderMenu();
+          });
+        });
+        body.querySelectorAll('[data-cs-pos]').forEach(b => {
+          b.addEventListener('click', () => {
+            const p = b.getAttribute('data-cs-pos');
+            uiSettings.commentPosition = p;
+            if (p === 'left' || p === 'right') commentOverlaySide = p;
+            saveUiSettings();
+            const ov = document.getElementById('tf-comment-overlay');
+            if (ov) applyCommentOverlayPosition(ov);
+            renderMenu();
+          });
+        });
+        body.querySelector('#tf-cs-fs').addEventListener('input', (ev) => {
+          uiSettings.commentFontSize = Math.min(24, Math.max(10, Number(ev.target.value) || 12));
+          saveUiSettings();
+          lastOverlayRenderSig = '';
+          if (commentOverlayOpen) renderCommentOverlayContent();
+          const lbl = body.querySelector('#tf-cs-fs').previousElementSibling.querySelector('span:last-child');
+          if (lbl) lbl.textContent = `${uiSettings.commentFontSize}px`;
+        });
+        body.querySelectorAll('[data-cs-spd]').forEach(b => {
+          b.addEventListener('click', () => {
+            uiSettings.commentScrollSpeed = Number(b.getAttribute('data-cs-spd'));
+            saveUiSettings();
+            renderMenu();
+          });
+        });
+      };
+      renderMenu();
+    });
 
     const sbBtn = makeBtn('tf-btn-sb', 'SponsorBlock区間一覧', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>', true);
     sbBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (isPopupOpenFor(sbBtn)) { closeAllPopups(); return; }
       const pop = createPopupNearBtn(sbBtn, `SponsorBlock (${sbSegments.length}件)`);
       const body = pop.querySelector('.tf-yt-popup-body');
       if (sbSegments.length === 0) {
@@ -917,40 +1121,100 @@
     const plBtn = makeBtn('tf-btn-playlist', '再生リストに追加', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="M18 9v6"/><path d="M21 12h-6"/></svg>');
     plBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const pop = createPopupNearBtn(plBtn, '再生リスト');
+      if (isPopupOpenFor(plBtn)) { closeAllPopups(); return; }
+      const pop = createPopupNearBtn(plBtn, '再生リスト（ドラッグ/矢印で並び替え）');
       const body = pop.querySelector('.tf-yt-popup-body');
       body.innerHTML = '<div style="padding:16px;text-align:center;color:#a1a1aa;">読み込み中...</div>';
       chrome.runtime.sendMessage({ action: 'GET_VIDEO_PLAYLIST_STATUS', videoId: currentVideoId }, (res) => {
-        const list = (res && res.success && Array.isArray(res.options)) ? res.options : [];
-        body.innerHTML = '';
+        let list = (res && res.success && Array.isArray(res.options)) ? res.options : [];
         if (list.length === 0) {
           body.innerHTML = '<div style="padding:16px;text-align:center;color:#a1a1aa;">再生リストがありません</div>';
           return;
         }
-        list.forEach(pl => {
-          const isSel = !!pl.isSelected;
-          const row = document.createElement('div');
-          row.className = 'tf-yt-row';
-          row.innerHTML = `
-            <span style="width:14px;color:#3b82f6;font-weight:700;">${isSel ? '✓' : ''}</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:#a1a1aa;"><path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="m16 12 5 3-5 3v-6Z"/></svg>
-            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isSel ? 'color:#60a5fa;font-weight:600;' : ''}">${escapeHtml(pl.title)}</span>
-          `;
-          row.addEventListener('click', () => {
-            const nextAdd = !isSel;
-            chrome.runtime.sendMessage({ action: 'TOGGLE_VIDEO_IN_PLAYLIST', playlistId: pl.id, videoId: currentVideoId, add: nextAdd }, (r2) => {
-              showYtToast(r2 && r2.success ? (nextAdd ? `「${pl.title}」に追加しました` : `「${pl.title}」から削除しました`) : '操作に失敗しました');
+        let dragIdx = -1;
+        const saveOrder = () => {
+          const order = list.map(item => item.id).filter(Boolean);
+          chrome.runtime.sendMessage({ action: 'SAVE_PLAYLIST_ORDER', order }, () => {});
+        };
+        const renderList = () => {
+          body.innerHTML = '';
+          list.forEach((pl, idx) => {
+            const isSel = !!pl.isSelected;
+            const row = document.createElement('div');
+            row.className = 'tf-yt-row';
+            row.draggable = true;
+            row.innerHTML = `
+              <span style="width:14px;color:#3b82f6;font-weight:700;">${isSel ? '✓' : ''}</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:#a1a1aa;"><path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="m16 12 5 3-5 3v-6Z"/></svg>
+              <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isSel ? 'color:#60a5fa;font-weight:600;' : ''}">${escapeHtml(pl.title)}</span>
+              <span style="display:inline-flex;gap:2px;flex-shrink:0;">
+                <button type="button" data-pl-up="${idx}" class="tf-co-btn" style="padding:1px 5px;font-size:10px;" title="上へ">↑</button>
+                <button type="button" data-pl-down="${idx}" class="tf-co-btn" style="padding:1px 5px;font-size:10px;" title="下へ">↓</button>
+              </span>
+            `;
+            row.addEventListener('dragstart', () => { dragIdx = idx; row.style.opacity = '0.45'; });
+            row.addEventListener('dragend', () => { row.style.opacity = ''; });
+            row.addEventListener('dragover', (ev) => { ev.preventDefault(); });
+            row.addEventListener('drop', (ev) => {
+              ev.preventDefault();
+              if (dragIdx < 0 || dragIdx === idx) return;
+              const moved = list.splice(dragIdx, 1)[0];
+              list.splice(idx, 0, moved);
+              dragIdx = -1;
+              saveOrder();
+              renderList();
             });
-            pop.remove();
+            row.querySelector('[data-pl-up]').addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (idx <= 0) return;
+              [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+              saveOrder();
+              renderList();
+            });
+            row.querySelector('[data-pl-down]').addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (idx >= list.length - 1) return;
+              [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]];
+              saveOrder();
+              renderList();
+            });
+            row.addEventListener('click', () => {
+              const nextAdd = !isSel;
+              chrome.runtime.sendMessage({ action: 'TOGGLE_VIDEO_IN_PLAYLIST', playlistId: pl.id, videoId: currentVideoId, add: nextAdd }, (r2) => {
+                showYtToast(r2 && r2.success ? (nextAdd ? `「${pl.title}」に追加しました` : `「${pl.title}」から削除しました`) : '操作に失敗しました');
+              });
+              pop.remove();
+            });
+            body.appendChild(row);
           });
-          body.appendChild(row);
-        });
+        };
+        renderList();
       });
     });
+
+    const FOLDER_ICON_SVGS = {
+      folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+      star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+      heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+      flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+      music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+      'gamepad-2': '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+      'graduation-cap': '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+      briefcase: '<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
+    };
+    const renderFolderIconMarkup = (folder) => {
+      if (folder && folder.iconImage && String(folder.iconImage).startsWith('data:image/')) {
+        return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0;overflow:hidden;"><img src="${escapeHtml(folder.iconImage)}" alt="" style="width:100%;height:100%;object-fit:contain;"></span>`;
+      }
+      const color = (folder && folder.color) || '#3b82f6';
+      const iconPath = FOLDER_ICON_SVGS[(folder && folder.icon) || 'folder'] || FOLDER_ICON_SVGS.folder;
+      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:${escapeHtml(color)};color:#fff;flex-shrink:0;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${iconPath}</svg></span>`;
+    };
 
     const fdBtn = makeBtn('tf-btn-folder', 'フォルダに追加', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>');
     fdBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (isPopupOpenFor(fdBtn)) { closeAllPopups(); return; }
       const chId = getWatchChannelId();
       if (!chId) { showYtToast('チャンネルIDを取得できませんでした'); return; }
       const pop = createPopupNearBtn(fdBtn, 'フォルダ');
@@ -979,14 +1243,11 @@
         ordered.forEach(({ f, depth }) => {
           const hasCh = Array.isArray(f.channelIds) && f.channelIds.includes(chId);
           const chCount = Array.isArray(f.channelIds) ? f.channelIds.length : 0;
-          const color = f.color || '#3b82f6';
           const row = document.createElement('div');
           row.className = 'tf-yt-row';
           row.style.paddingLeft = `${10 + Math.min(depth, 4) * 14}px`;
           row.innerHTML = `
-            <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:${escapeHtml(color)};color:#fff;flex-shrink:0;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            </span>
+            ${renderFolderIconMarkup(f)}
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
             <span style="font-size:10px;color:#a1a1aa;font-family:monospace;">${hasCh ? '✓ ' : ''}${chCount}</span>
           `;
@@ -1016,12 +1277,16 @@
       subtitleAppliedForVideo = '';
       subtitleRetryCount = 0;
       currentLangIsJa = null;
+      commentFinishedForVideo = '';
       fetchSponsorSegments(vid);
       fetchWatchDetails(vid);
       setTimeout(() => applyAutoSubtitle(vid), 1000);
     }
     injectStyles();
     ensureToolbarButtons();
+    if (uiSettings.commentVisible && commentFinishedForVideo !== vid && !commentOverlayOpen && document.getElementById('movie_player')) {
+      toggleCommentOverlay(true);
+    }
 
     const video = document.querySelector('video.html5-main-video');
     if (video && settings.sponsorBlock && sbSegments.length > 0 && !video.paused) {
@@ -1039,10 +1304,22 @@
   }
 
   document.addEventListener('click', (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('a[href*="/watch"]') : null;
+    if (link && window.location.pathname === '/watch') {
+      const href = link.getAttribute('href') || '';
+      const vm = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+      const tm = href.match(/[?&]t=(\d+)/);
+      if (vm && tm && vm[1] === getWatchVideoId()) {
+        e.preventDefault();
+        e.stopPropagation();
+        seekVideoTo(Number(tm[1]));
+        return;
+      }
+    }
     if (!e.target.closest('.tf-yt-popup') && !e.target.closest('.tf-yt-btn')) {
       closeAllPopups();
     }
-  });
+  }, true);
 
   window.addEventListener('yt-navigate-finish', () => {
     setTimeout(onVideoTick, 500);
@@ -1052,13 +1329,25 @@
   // コメントオーバーレイの下から上への自動スクロール
   setInterval(() => {
     if (!commentOverlayOpen) return;
+    const spd = Number(uiSettings.commentScrollSpeed);
+    if (!spd || spd <= 0) return;
     const listEl = document.querySelector('#tf-comment-overlay .tf-co-list');
     if (!listEl || listEl.matches(':hover')) return;
     if (listEl.scrollHeight > listEl.clientHeight) {
-      if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 2) {
-        listEl.scrollTop = 0;
-      } else {
-        listEl.scrollTop += 1;
+      commentScrollAccum += spd;
+      if (commentScrollAccum >= 1) {
+        const step = Math.floor(commentScrollAccum);
+        commentScrollAccum -= step;
+        if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 2) {
+          if (uiSettings.commentEndBehavior === 'hide') {
+            commentFinishedForVideo = currentVideoId;
+            toggleCommentOverlay(false);
+          } else {
+            listEl.scrollTop = 0;
+          }
+        } else {
+          listEl.scrollTop += step;
+        }
       }
     }
   }, 50);

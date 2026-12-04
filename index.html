@@ -1394,6 +1394,25 @@
           </div>
         </div>
 
+        <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+          <div class="space-y-0.5">
+            <span class="text-xs font-medium text-lenval-dark dark:text-stone-100">モバイル再生設定</span>
+            <p class="text-[10px] text-lenval-muted dark:text-stone-400">モバイルブラウザでの動画再生先を切り替えます</p>
+          </div>
+          <div class="inline-flex items-center p-0.5 rounded-lg bg-stone-200/80 dark:bg-stone-800 border border-lenval-border/60 dark:border-stone-700 flex-shrink-0">
+            <button
+              type="button"
+              data-mobile-playback-option="internal"
+              class="playback-option-btn option-active px-3 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer"
+            >ブラウザ内</button>
+            <button
+              type="button"
+              data-mobile-playback-option="mobile_youtube"
+              class="playback-option-btn px-3 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer"
+            >モバイル版YouTube</button>
+          </div>
+        </div>
+
 
         <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -1444,6 +1463,16 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtAutoSubtitleToggle" type="checkbox" class="sr-only peer" checked>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">タイムスタンプ・チャプター選択で一覧を閉じる</p>
+                <p class="text-[10px] text-lenval-muted dark:text-stone-400">YouTube視聴ページでタイムスタンプやチャプターを選択した後に一覧を自動で閉じます</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input id="settingsYtCloseChapterOnSelectToggle" type="checkbox" class="sr-only peer">
                 <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
               </label>
             </div>

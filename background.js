@@ -2677,6 +2677,7 @@ function normalizeTagStore(raw) {
   const maxTags = Number(src.maxTags);
   return {
     maxTags: !isNaN(maxTags) && maxTags >= 20 ? maxTags : 200,
+    maxTagsUpdatedAt: Number(src.maxTagsUpdatedAt) || 0,
     blockedTags: Array.isArray(src.blockedTags) ? src.blockedTags.map(t => String(t || '').trim()).filter(Boolean) : [],
     tags: src.tags && typeof src.tags === 'object' && !Array.isArray(src.tags) ? src.tags : {}
   };
@@ -2810,6 +2811,7 @@ async function updateTagStoreAction({ op, tag, maxTags } = {}) {
     const n = Number(maxTags);
     if (!isNaN(n) && n >= 20) {
       store.maxTags = n;
+      store.maxTagsUpdatedAt = Date.now();
       pruneTagStore(store);
     }
   } else if (op === 'clear_unpinned') {
@@ -2948,9 +2950,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   } else if (request.action === 'GET_VIDEO_PLAYLIST_STATUS') {
     getVideoPlaylistStatus(request.videoId).then(options => {
-      sendResponse({ success: true, options });
+      chrome.storage.local.get(['tubeFolio_playlist_order'], (res) => {
+        const order = Array.isArray(res && res.tubeFolio_playlist_order) ? res.tubeFolio_playlist_order : [];
+        if (order.length > 0 && Array.isArray(options)) {
+          const rank = new Map();
+          order.forEach((id, idx) => rank.set(String(id), idx));
+          options.sort((a, b) => {
+            const ra = rank.has(String(a.id)) ? rank.get(String(a.id)) : 1e9;
+            const rb = rank.has(String(b.id)) ? rank.get(String(b.id)) : 1e9;
+            return ra - rb;
+          });
+        }
+        sendResponse({ success: true, options });
+      });
     }).catch(err => {
       sendResponse({ success: false, options: [], error: err.message });
+    });
+    return true;
+  } else if (request.action === 'SAVE_PLAYLIST_ORDER') {
+    const order = Array.isArray(request.order) ? request.order.map(id => String(id || '').trim()).filter(Boolean) : [];
+    chrome.storage.local.set({ tubeFolio_playlist_order: order }, () => {
+      sendResponse({ success: true, order });
     });
     return true;
   } else if (request.action === 'TOGGLE_VIDEO_IN_PLAYLIST') {
@@ -3077,10 +3097,32 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               chapters.push({ sec, label: title.trim(), source: 'chapter' });
             }
           }
-          if (!commentToken && obj.itemSectionRenderer && obj.itemSectionRenderer.sectionIdentifier === 'comment-item-section') {
-            const cont = obj.itemSectionRenderer.contents && obj.itemSectionRenderer.contents[0] && obj.itemSectionRenderer.contents[0].continuationItemRenderer;
-            const tok = cont && cont.continuationEndpoint && cont.continuationEndpoint.continuationCommand && cont.continuationEndpoint.continuationCommand.token;
-            if (tok) commentToken = tok;
+          if (obj.attributedDescriptionBodyText && typeof obj.attributedDescriptionBodyText.content === 'string') {
+            const lines = obj.attributedDescriptionBodyText.content.split(/\r?\n/);
+            for (const line of lines) {
+              const m = line.match(/^\s*((?:\d{1,2}:)?\d{1,2}:\d{2})\s+(.+)$/);
+              if (m) {
+                const parts = m[1].split(':').map(Number);
+                let sec = -1;
+                if (parts.length === 2 && !parts.some(isNaN)) sec = parts[0] * 60 + parts[1];
+                else if (parts.length === 3 && !parts.some(isNaN)) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+                if (sec >= 0 && !seenChap.has(sec)) {
+                  seenChap.add(sec);
+                  chapters.push({ sec, label: m[2].trim(), source: 'chapter' });
+                }
+              }
+            }
+          }
+          if (!commentToken && obj.itemSectionRenderer && (
+            obj.itemSectionRenderer.sectionIdentifier === 'comment-item-section' ||
+            obj.itemSectionRenderer.targetId === 'comments-section'
+          )) {
+            const contents = Array.isArray(obj.itemSectionRenderer.contents) ? obj.itemSectionRenderer.contents : [];
+            for (const item of contents) {
+              const cont = item && item.continuationItemRenderer;
+              const tok = cont && cont.continuationEndpoint && cont.continuationEndpoint.continuationCommand && cont.continuationEndpoint.continuationCommand.token;
+              if (tok) { commentToken = tok; break; }
+            }
           }
           if (Array.isArray(obj)) {
             for (let i = 0; i < obj.length; i++) walkNext(obj[i]);
@@ -3105,8 +3147,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 comments.push({ author: author.trim(), avatar, text });
               }
             }
-            if (obj.commentViewModel && obj.commentViewModel.commentKey) {
-              // 新UIのコメントテキストは frameworkUpdates に含まれる場合があるためDOM併用
+            if (obj.commentEntityPayload) {
+              const cp = obj.commentEntityPayload;
+              const props = cp.properties || {};
+              const authorObj = cp.author || {};
+              const cid = props.commentId || '';
+              const text = (props.content && props.content.content ? String(props.content.content) : '').trim();
+              const author = (authorObj.displayName || 'ユーザー').trim();
+              const avatar = authorObj.avatarThumbnailUrl || '';
+              const authorHref = (authorObj.channelCommand && authorObj.channelCommand.innertubeCommand && authorObj.channelCommand.innertubeCommand.browseEndpoint && authorObj.channelCommand.innertubeCommand.browseEndpoint.canonicalBaseUrl) || '';
+              if (text && (!cid || !seenCom.has(cid))) {
+                if (cid) seenCom.add(cid);
+                comments.push({ author, avatar, authorHref, text });
+              }
             }
             if (Array.isArray(obj)) {
               for (let i = 0; i < obj.length; i++) walkCom(obj[i]);
@@ -3157,12 +3210,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .catch(() => sendResponse({ success: false, name: '' }));
     return true;
   } else if (request.action === 'GET_TUBEFOLIO_FOLDERS') {
-    chrome.storage.local.get(['tubeFolio_folders', 'tubeFolio_sync_snapshot'], (res) => {
-      const list = Array.isArray(res && res.tubeFolio_folders)
+    chrome.storage.local.get(['tubeFolio_folders', 'tubeFolio_folder_icons', 'tubeFolio_sync_snapshot'], (res) => {
+      const rawList = Array.isArray(res && res.tubeFolio_folders)
         ? res.tubeFolio_folders
         : (res && res.tubeFolio_sync_snapshot && res.tubeFolio_sync_snapshot.data && Array.isArray(res.tubeFolio_sync_snapshot.data.folders)
           ? res.tubeFolio_sync_snapshot.data.folders
           : []);
+      const iconMap = (res && res.tubeFolio_folder_icons && typeof res.tubeFolio_folder_icons === 'object') ? res.tubeFolio_folder_icons : {};
+      const list = rawList.map(f => {
+        if (!f) return f;
+        if (!f.iconImage && iconMap[f.id]) {
+          return { ...f, iconImage: iconMap[f.id] };
+        }
+        return f;
+      });
       sendResponse({ success: true, folders: list });
     });
     return true;
@@ -3648,7 +3709,7 @@ function isSyncDataEmpty(data) {
   return d.folders.length === 0 && d.playlistOrder.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0 && assistKwCount === 0;
 }
 
-function mergeTagStores(storeA, storeB) {
+function mergeTagStores(storeA, storeB, preferSide = 'latest') {
   const lTs = storeA ? normalizeTagStore(storeA) : normalizeTagStore(null);
   const rTs = storeB ? normalizeTagStore(storeB) : normalizeTagStore(null);
   const blockedTags = Array.from(new Set([...(lTs.blockedTags || []), ...(rTs.blockedTags || [])]));
@@ -3672,14 +3733,42 @@ function mergeTagStores(storeA, storeB) {
   };
   Object.values(lTs.tags || {}).forEach(mergeTagRec);
   Object.values(rTs.tags || {}).forEach(mergeTagRec);
+
+  let chosenMaxTags = 200;
+  let chosenMaxTagsUpdatedAt = 0;
+  if (preferSide === 'remote' && storeB) {
+    chosenMaxTags = rTs.maxTags;
+    chosenMaxTagsUpdatedAt = rTs.maxTagsUpdatedAt;
+  } else if (preferSide === 'local' && storeA) {
+    chosenMaxTags = lTs.maxTags;
+    chosenMaxTagsUpdatedAt = lTs.maxTagsUpdatedAt;
+  } else {
+    if ((lTs.maxTagsUpdatedAt || 0) > 0 || (rTs.maxTagsUpdatedAt || 0) > 0) {
+      if ((rTs.maxTagsUpdatedAt || 0) > (lTs.maxTagsUpdatedAt || 0)) {
+        chosenMaxTags = rTs.maxTags;
+        chosenMaxTagsUpdatedAt = rTs.maxTagsUpdatedAt;
+      } else {
+        chosenMaxTags = lTs.maxTags;
+        chosenMaxTagsUpdatedAt = lTs.maxTagsUpdatedAt;
+      }
+    } else if (lTs.maxTags !== 200 && rTs.maxTags === 200) {
+      chosenMaxTags = lTs.maxTags;
+    } else if (rTs.maxTags !== 200 && lTs.maxTags === 200) {
+      chosenMaxTags = rTs.maxTags;
+    } else {
+      chosenMaxTags = Math.max(lTs.maxTags || 200, rTs.maxTags || 200);
+    }
+  }
+
   return pruneTagStore({
-    maxTags: lTs.maxTags || rTs.maxTags || 200,
+    maxTags: chosenMaxTags,
+    maxTagsUpdatedAt: chosenMaxTagsUpdatedAt,
     blockedTags,
     tags
   });
 }
 
-function mergeSyncPayloads(localRaw, remoteRaw) {
+function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
   const local = normalizeSyncData(localRaw);
   const remote = normalizeSyncData(remoteRaw);
 
@@ -3769,7 +3858,7 @@ function mergeSyncPayloads(localRaw, remoteRaw) {
   // タグストアのマージ
   let mergedTagStore = null;
   if (local.tagStore || remote.tagStore) {
-    mergedTagStore = mergeTagStores(local.tagStore, remote.tagStore);
+    mergedTagStore = mergeTagStores(local.tagStore, remote.tagStore, tagPreferSide);
   }
 
   return {
@@ -3803,7 +3892,7 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
   const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
   const storedTagStore = await getTagStore().catch(() => null);
   if (storedTagStore) {
-    effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore);
+    effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
   }
   const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
 
@@ -3909,7 +3998,7 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
   const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
   const storedTagStore = await getTagStore().catch(() => null);
   if (storedTagStore) {
-    effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore);
+    effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
   }
   const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
   const deviceId = await getOrCreateDeviceId();
@@ -3934,7 +4023,8 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     const pushUpdatedAt = effectiveLocalUpdatedAt || nowIso;
 
     // タグ検索(tagStore)と登録補助(assistSettings)は常にローカルとDriveを統合する
-    const mergedShared = remoteData ? mergeSyncPayloads(effectiveLocal, remoteData) : null;
+    const tagPrefer = mode === 'push' ? 'local' : (mode === 'pull' ? 'remote' : 'latest');
+    const mergedShared = remoteData ? mergeSyncPayloads(effectiveLocal, remoteData, tagPrefer) : null;
     const mergedAssist = mergedShared ? mergedShared.assistSettings : effectiveLocal.assistSettings;
     const mergedTags = mergedShared ? mergedShared.tagStore : effectiveLocal.tagStore;
 
