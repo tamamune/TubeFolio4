@@ -8,6 +8,8 @@ function setupYouTubeHeaderRules() {
     if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateDynamicRules) {
       return;
     }
+    const extId = (chrome.runtime && chrome.runtime.id) ? chrome.runtime.id : '';
+    const embedInitiators = extId ? { initiatorDomains: [extId] } : {};
     const rules = [
       {
         id: 1,
@@ -20,7 +22,8 @@ function setupYouTubeHeaderRules() {
         },
         condition: {
           urlFilter: '||youtube.com/embed/',
-          resourceTypes: ['sub_frame']
+          resourceTypes: ['sub_frame'],
+          ...embedInitiators
         }
       },
       {
@@ -34,7 +37,8 @@ function setupYouTubeHeaderRules() {
         },
         condition: {
           urlFilter: '||youtube-nocookie.com/embed/',
-          resourceTypes: ['sub_frame']
+          resourceTypes: ['sub_frame'],
+          ...embedInitiators
         }
       },
       {
@@ -48,13 +52,35 @@ function setupYouTubeHeaderRules() {
           ]
         },
         condition: {
-          urlFilter: '||youtube.com/youtubei/',
-          resourceTypes: ['xmlhttprequest']
+          urlFilter: '||www.youtube.com/youtubei/',
+          resourceTypes: ['xmlhttprequest'],
+          excludedInitiatorDomains: ['youtube.com']
+        }
+      },
+      {
+        id: 4,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            {
+              header: 'User-Agent',
+              operation: 'set',
+              value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+            },
+            { header: 'Sec-CH-UA-Mobile', operation: 'set', value: '?0' },
+            { header: 'Sec-CH-UA-Platform', operation: 'set', value: '"Windows"' }
+          ]
+        },
+        condition: {
+          urlFilter: '||www.youtube.com/',
+          resourceTypes: ['xmlhttprequest'],
+          excludedInitiatorDomains: ['youtube.com']
         }
       }
     ];
     const res = chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: [1, 2, 3],
+      removeRuleIds: [1, 2, 3, 4],
       addRules: rules
     });
     if (res && typeof res.catch === 'function') {
