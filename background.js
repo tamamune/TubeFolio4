@@ -124,13 +124,36 @@ chrome.runtime.onInstalled.addListener(() => {
     }
   });
   console.log('TubeFolio extension reloaded & ready.');
+  setupDrivePeriodicSyncAlarm();
 });
 
 if (chrome.runtime.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
     setupYouTubeHeaderRules();
+    setupDrivePeriodicSyncAlarm();
   });
 }
+
+function setupDrivePeriodicSyncAlarm() {
+  try {
+    if (!chrome.alarms || !chrome.alarms.create) return;
+    chrome.alarms.get('tubefolio_drive_periodic_sync', (existing) => {
+      if (chrome.runtime.lastError || !existing || existing.periodInMinutes !== 10) {
+        chrome.alarms.create('tubefolio_drive_periodic_sync', { periodInMinutes: 10 });
+      }
+    });
+  } catch (e) {}
+}
+
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm && alarm.name === 'tubefolio_drive_periodic_sync') {
+      performDriveSync({ mode: 'auto', interactive: false }).catch(() => {});
+    }
+  });
+}
+
+setupDrivePeriodicSyncAlarm();
 
 // =================================================================
 // 3. ツールバーアイコンクリック時: 拡張機能を更新してからタブを開く

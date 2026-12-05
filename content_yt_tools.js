@@ -1132,6 +1132,7 @@
           return;
         }
         let dragIdx = -1;
+        let justDragged = false;
         const saveOrder = () => {
           const order = list.map(item => item.id).filter(Boolean);
           chrome.runtime.sendMessage({ action: 'SAVE_PLAYLIST_ORDER', order }, () => {});
@@ -1152,11 +1153,23 @@
                 <button type="button" data-pl-down="${idx}" class="tf-co-btn" style="padding:1px 5px;font-size:10px;" title="下へ">↓</button>
               </span>
             `;
-            row.addEventListener('dragstart', () => { dragIdx = idx; row.style.opacity = '0.45'; });
-            row.addEventListener('dragend', () => { row.style.opacity = ''; });
+            row.addEventListener('dragstart', (ev) => {
+              dragIdx = idx;
+              justDragged = true;
+              row.style.opacity = '0.45';
+              if (ev.dataTransfer) {
+                ev.dataTransfer.effectAllowed = 'move';
+                ev.dataTransfer.setData('text/plain', String(idx));
+              }
+            });
+            row.addEventListener('dragend', () => {
+              row.style.opacity = '';
+              setTimeout(() => { justDragged = false; }, 120);
+            });
             row.addEventListener('dragover', (ev) => { ev.preventDefault(); });
             row.addEventListener('drop', (ev) => {
               ev.preventDefault();
+              ev.stopPropagation();
               if (dragIdx < 0 || dragIdx === idx) return;
               const moved = list.splice(dragIdx, 1)[0];
               list.splice(idx, 0, moved);
@@ -1165,6 +1178,7 @@
               renderList();
             });
             row.querySelector('[data-pl-up]').addEventListener('click', (ev) => {
+              ev.preventDefault();
               ev.stopPropagation();
               if (idx <= 0) return;
               [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
@@ -1172,13 +1186,15 @@
               renderList();
             });
             row.querySelector('[data-pl-down]').addEventListener('click', (ev) => {
+              ev.preventDefault();
               ev.stopPropagation();
               if (idx >= list.length - 1) return;
               [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]];
               saveOrder();
               renderList();
             });
-            row.addEventListener('click', () => {
+            row.addEventListener('click', (ev) => {
+              if (justDragged || (ev.target && ev.target.closest && ev.target.closest('button'))) return;
               const nextAdd = !isSel;
               chrome.runtime.sendMessage({ action: 'TOGGLE_VIDEO_IN_PLAYLIST', playlistId: pl.id, videoId: currentVideoId, add: nextAdd }, (r2) => {
                 showYtToast(r2 && r2.success ? (nextAdd ? `「${pl.title}」に追加しました` : `「${pl.title}」から削除しました`) : '操作に失敗しました');
