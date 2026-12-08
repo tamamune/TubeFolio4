@@ -31,7 +31,8 @@
     "scripting",
     "declarativeNetRequest",
     "identity",
-    "alarms"
+    "alarms",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://*.youtube.com/*",
@@ -43,6 +44,12 @@
   "background": {
     "service_worker": "background.js"
   },
+  "web_accessible_resources": [
+    {
+      "resources": ["sounds/endscreen_chime.mp3"],
+      "matches": ["https://*.youtube.com/*"]
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data:;"
   }

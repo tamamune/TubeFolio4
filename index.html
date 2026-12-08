@@ -421,8 +421,8 @@
     }
     /* 登録・非登録チャンネル識別ライン（右側・下側） */
     .yt-thumb-sub {
-      border-right: 3px solid #10b981;
-      border-bottom: 3px solid #10b981;
+      border-right: 3px solid #34d399;
+      border-bottom: 3px solid #34d399;
     }
     .yt-thumb-unsub {
       border-right: 3px solid #f59e0b;
@@ -573,6 +573,24 @@
       color: #FFFFFF !important;
     }
 
+    .tf-thin-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(120, 113, 108, 0.25) transparent;
+    }
+    .tf-thin-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .tf-thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .tf-thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(120, 113, 108, 0.22);
+      border-radius: 9999px;
+    }
+    .tf-thin-scroll:hover::-webkit-scrollbar-thumb {
+      background: rgba(120, 113, 108, 0.5);
+    }
   </style>
 </head>
 <body class="bg-lenval-base dark:bg-[#0E0E10] text-lenval-dark dark:text-stone-100 transition-colors duration-300 font-sans antialiased min-h-[220vh]">
@@ -1087,7 +1105,7 @@
             <i data-lucide="plus" class="w-4 h-4"></i>
           </button>
         </div>
-        <div id="folderListContainer" class="space-y-0.5 flex-1 min-h-0 overflow-y-auto pr-0.5"></div>
+        <div id="folderListContainer" class="tf-thin-scroll space-y-0.5 flex-1 min-h-0 overflow-y-auto pr-0.5"></div>
         <button id="folderCreateBtn2" type="button" class="mt-2 flex-shrink-0 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-lenval-border dark:border-stone-700 text-xs text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-100 hover:bg-lenval-surface dark:hover:bg-stone-800 transition-colors cursor-pointer">
           <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
           <span>新しいフォルダを作成</span>
@@ -1165,6 +1183,10 @@
             <button id="manageFetchInsightsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="動画・ショート・LIVE配信の最新日と説明欄を取得">
               <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
               <span>最新日を取得</span>
+            </button>
+            <button id="manageFetchMissingInsightsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="最新日が未取得のチャンネルのみ取得">
+              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+              <span>未取得を取得</span>
             </button>
             <button id="manageHoverSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="チャンネルホバー時のプレビュー設定">
               <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
@@ -1416,6 +1438,37 @@
 
         <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-2.5">
           <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">サムネイル ホバープレビュー再生</span>
+            <span class="text-[10px] text-lenval-muted dark:text-stone-500">マウスオーバーで内蔵再生</span>
+          </div>
+          <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+            <div class="space-y-0.5">
+              <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">ホバーでプレビュー再生</p>
+              <p class="text-[10px] text-lenval-muted dark:text-stone-400">サムネにカーソルを合わせると内蔵プレイヤーで自動再生します</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+              <input id="settingsThumbPreviewToggle" type="checkbox" class="sr-only peer" checked>
+              <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+            </label>
+          </div>
+          <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-lenval-dark dark:text-stone-100">プレビュー再生 UI サイズ</span>
+              <span id="settingsThumbPreviewUiScaleLabel" class="text-[11px] font-mono font-semibold text-blue-600 dark:text-blue-400">70%</span>
+            </div>
+            <input id="settingsThumbPreviewUiScale" type="range" min="0.01" max="120" step="0.01" value="70" class="w-full accent-blue-600 cursor-pointer">
+            <div class="flex items-center justify-between gap-1.5">
+              <button type="button" data-preview-scale-preset="0.01" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">0.01%</button>
+              <button type="button" data-preview-scale-preset="30" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">30%</button>
+              <button type="button" data-preview-scale-preset="50" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">50%</button>
+              <button type="button" data-preview-scale-preset="70" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">70%</button>
+              <button type="button" data-preview-scale-preset="100" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">100%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-lenval-border/60 dark:border-stone-800/80 space-y-2.5">
+          <div class="flex items-center justify-between">
             <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">後で見るボタン設定</span>
             <span class="text-[10px] text-lenval-muted dark:text-stone-500">サムネ左下から直接保存</span>
           </div>
@@ -1476,6 +1529,105 @@
                 <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
               </label>
             </div>
+            <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">ピクチャインピクチャ（ミニプレイヤー）</p>
+                  <p class="text-[10px] text-lenval-muted dark:text-stone-400">スクロール時に動画プレイヤーを画面隅へフローティング表示します</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                  <input id="settingsYtPipEnabledToggle" type="checkbox" class="sr-only peer" checked>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                </label>
+              </div>
+              <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
+                <label for="settingsYtPipPositionSelect" class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">表示位置</label>
+                <select id="settingsYtPipPositionSelect" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none cursor-pointer">
+                  <option value="bottom-right">右下</option>
+                  <option value="bottom-left">左下</option>
+                  <option value="top-right">右上</option>
+                  <option value="top-left">左上</option>
+                  <option value="manual">手動（ドラッグ位置）</option>
+                </select>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">再生終了時のおすすめ動画表示</p>
+                  <p class="text-[10px] text-lenval-muted dark:text-stone-400">動画終了時に設定した再生リストから4本のおすすめを独自UIで表示します</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                  <input id="settingsYtEndScreenEnabledToggle" type="checkbox" class="sr-only peer" checked>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                </label>
+              </div>
+              <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
+                <label for="settingsYtEndScreenBeforeSecSelect" class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">表示タイミング</label>
+                <select id="settingsYtEndScreenBeforeSecSelect" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none cursor-pointer">
+                  <option value="0">動画終了時（0秒前）</option>
+                  <option value="3">終了 3秒前</option>
+                  <option value="5">終了 5秒前</option>
+                  <option value="10">終了 10秒前</option>
+                  <option value="15">終了 15秒前</option>
+                  <option value="20">終了 20秒前</option>
+                  <option value="30">終了 30秒前</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">YouTubeサムネイルに「後で見る」ボタンを表示</p>
+                <p class="text-[10px] text-lenval-muted dark:text-stone-400">YouTubeの各動画サムネイル左下に、設定した再生リストへワンクリック保存するボタンを表示します</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input id="settingsYtThumbQuickSaveToggle" type="checkbox" class="sr-only peer" checked>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+            <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">就寝時間リマインダー</p>
+                  <p class="text-[10px] text-lenval-muted dark:text-stone-400">設定した時間帯になると動画を停止し「就寝時間です」と表示します</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                  <input id="settingsYtBedtimeEnabledToggle" type="checkbox" class="sr-only peer">
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                </label>
+              </div>
+              <div class="flex items-center justify-between gap-3 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
+                <span class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">就寝時間帯</span>
+                <div class="flex items-center gap-2">
+                  <input id="settingsYtBedtimeStartInput" type="time" value="23:30" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none">
+                  <span class="text-xs text-lenval-muted">〜</span>
+                  <input id="settingsYtBedtimeEndInput" type="time" value="06:00" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none">
+                </div>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">休憩時間リマインダー</p>
+                  <p class="text-[10px] text-lenval-muted dark:text-stone-400">指定時間動画を再生すると動画を停止し「休憩時間です」と表示します</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                  <input id="settingsYtBreakEnabledToggle" type="checkbox" class="sr-only peer">
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                </label>
+              </div>
+              <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
+                <label for="settingsYtBreakMinutesSelect" class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">通知までの再生時間</label>
+                <select id="settingsYtBreakMinutesSelect" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none cursor-pointer">
+                  <option value="15">15分</option>
+                  <option value="30">30分</option>
+                  <option value="45">45分</option>
+                  <option value="60" selected>60分</option>
+                  <option value="90">90分</option>
+                  <option value="120">120分</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1517,8 +1669,17 @@
               <p class="text-[11px] text-lenval-muted dark:text-stone-400 mt-1">タイトルに以下の文字が含まれる動画は、ベルマークのチェックにかかわらず通知します（大文字・小文字区別なし）</p>
             </div>
             <div class="flex items-center gap-2">
-              <input id="settingsNotifyKeywordInput" type="text" maxlength="50" placeholder="例: 切り抜き、配信、速報..." class="flex-1 px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500">
+              <input id="settingsNotifyKeywordInput" type="text" placeholder="例: 切り抜き, 配信, 速報（カンマ区切りで一括追加可）" class="flex-1 px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500">
               <button id="settingsNotifyKeywordAddBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer transition-colors">追加</button>
+              <button id="settingsNotifyKeywordBulkEditBtn" type="button" class="px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-lenval-dark dark:text-stone-200 font-medium cursor-pointer transition-colors">一括編集</button>
+            </div>
+            <div id="settingsNotifyKeywordBulkWrap" class="hidden space-y-2 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
+              <p class="text-[11px] text-lenval-muted dark:text-stone-400">カンマ（,）、読点（、）、または改行区切りで一括編集できます</p>
+              <textarea id="settingsNotifyKeywordBulkTextarea" rows="3" placeholder="単語1, 単語2, 単語3" class="w-full px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500"></textarea>
+              <div class="flex items-center justify-end gap-2">
+                <button id="settingsNotifyKeywordBulkCancelBtn" type="button" class="px-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium cursor-pointer">キャンセル</button>
+                <button id="settingsNotifyKeywordBulkSaveBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium cursor-pointer">保存</button>
+              </div>
             </div>
             <div id="settingsNotifyKeywordList" class="flex flex-wrap gap-2 min-h-[32px]"></div>
           </div>
@@ -2077,10 +2238,28 @@
     .folder-drag-handle:active { cursor: grabbing !important; }
     tr.is-dragging { opacity: 0.45; }
     html.dark #viewFolder aside, html.dark #viewFolder h2 { color: #F4F4F5; }
+    .tf-thin-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(120, 113, 108, 0.25) transparent;
+    }
+    .tf-thin-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .tf-thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .tf-thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(120, 113, 108, 0.22);
+      border-radius: 9999px;
+    }
+    .tf-thin-scroll:hover::-webkit-scrollbar-thumb {
+      background: rgba(120, 113, 108, 0.5);
+    }
   </style>
 
   <div id="videoPlaylistMenu" class="fixed z-[135] hidden w-[260px] max-w-[90vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-2 text-xs text-lenval-dark dark:text-stone-100"></div>
-  <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] max-w-[92vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
+  <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] h-[420px] max-w-[92vw] max-h-[calc(100vh-64px)] overflow-hidden rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
 
   <!-- 画面内 独自GUI新着動画通知バナーコンテナ -->
   <div id="videoNotificationContainer" class="fixed bottom-4 right-4 z-[140] flex flex-col gap-3 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"></div>

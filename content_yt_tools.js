@@ -11,7 +11,7 @@
 (() => {
   if (!window.location.hostname.includes('youtube.com')) return;
 
-  let settings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true, closeChapterOnSelect: false };
+  let settings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true, closeChapterOnSelect: false, pipEnabled: true, pipPosition: 'bottom-right', endScreenEnabled: true, endScreenBeforeSec: 0, ytThumbQuickSave: true, bedtimeEnabled: false, bedtimeStart: '23:30', bedtimeEnd: '06:00', breakEnabled: false, breakMinutes: 60 };
   let uiSettings = {
     commentVisible: true,
     commentPosition: 'right',
@@ -19,8 +19,22 @@
     commentManualTop: null,
     commentFontSize: 12,
     commentScrollSpeed: 1,
-    commentEndBehavior: 'loop'
+    commentEndBehavior: 'loop',
+    pipManualLeft: null,
+    pipManualTop: null,
+    bedtimeSnoozeUntil: 0,
+    bedtimeStayUpKey: '',
+    breakWatchedSec: 0,
+    channelHideMembersOnly: false,
+    channelHideWatched: false
   };
+  let breakSaveCounter = 0;
+  let pipDismissedForVideo = '';
+  let pipDragging = false;
+  let pipRafId = 0;
+  let endScreenShownForVideo = '';
+  let watched90RecordedForVideo = '';
+  let lastSavedProgressByVideo = {};
   let currentVideoId = '';
   let currentChannelId = '';
   let sbSegments = [];
@@ -73,7 +87,17 @@
             adFastForward: res.tubeFolio_yt_tools_settings.adFastForward !== false,
             sponsorBlock: res.tubeFolio_yt_tools_settings.sponsorBlock !== false,
             autoSubtitle: res.tubeFolio_yt_tools_settings.autoSubtitle !== false,
-            closeChapterOnSelect: !!res.tubeFolio_yt_tools_settings.closeChapterOnSelect
+            closeChapterOnSelect: !!res.tubeFolio_yt_tools_settings.closeChapterOnSelect,
+            pipEnabled: res.tubeFolio_yt_tools_settings.pipEnabled !== false,
+            pipPosition: ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'manual'].includes(res.tubeFolio_yt_tools_settings.pipPosition) ? res.tubeFolio_yt_tools_settings.pipPosition : 'bottom-right',
+            endScreenEnabled: res.tubeFolio_yt_tools_settings.endScreenEnabled !== false,
+            endScreenBeforeSec: Math.max(0, Number(res.tubeFolio_yt_tools_settings.endScreenBeforeSec) || 0),
+            ytThumbQuickSave: res.tubeFolio_yt_tools_settings.ytThumbQuickSave !== false,
+            bedtimeEnabled: !!res.tubeFolio_yt_tools_settings.bedtimeEnabled,
+            bedtimeStart: typeof res.tubeFolio_yt_tools_settings.bedtimeStart === 'string' ? res.tubeFolio_yt_tools_settings.bedtimeStart : '23:30',
+            bedtimeEnd: typeof res.tubeFolio_yt_tools_settings.bedtimeEnd === 'string' ? res.tubeFolio_yt_tools_settings.bedtimeEnd : '06:00',
+            breakEnabled: !!res.tubeFolio_yt_tools_settings.breakEnabled,
+            breakMinutes: Math.max(5, Number(res.tubeFolio_yt_tools_settings.breakMinutes) || 60)
           };
         }
         if (res && res.tubeFolio_yt_tools_ui_settings) {
@@ -85,12 +109,21 @@
             commentManualTop: typeof u.commentManualTop === 'number' ? u.commentManualTop : null,
             commentFontSize: Math.min(24, Math.max(10, Number(u.commentFontSize) || 12)),
             commentScrollSpeed: typeof u.commentScrollSpeed === 'number' ? u.commentScrollSpeed : 1,
-            commentEndBehavior: u.commentEndBehavior === 'hide' ? 'hide' : 'loop'
+            commentEndBehavior: u.commentEndBehavior === 'hide' ? 'hide' : 'loop',
+            pipManualLeft: typeof u.pipManualLeft === 'number' ? u.pipManualLeft : null,
+            pipManualTop: typeof u.pipManualTop === 'number' ? u.pipManualTop : null,
+            bedtimeSnoozeUntil: Number(u.bedtimeSnoozeUntil) || 0,
+            bedtimeStayUpKey: typeof u.bedtimeStayUpKey === 'string' ? u.bedtimeStayUpKey : '',
+            breakWatchedSec: Number(u.breakWatchedSec) || 0,
+            channelHideMembersOnly: !!u.channelHideMembersOnly,
+            channelHideWatched: !!u.channelHideWatched
           };
           commentOverlaySide = uiSettings.commentPosition === 'left' ? 'left' : 'right';
           if (window.location.pathname === '/watch') {
             toggleCommentOverlay(uiSettings.commentVisible);
           }
+          if (typeof applyChannelPageFilters === 'function') applyChannelPageFilters();
+          if (typeof updateChannelBtnActiveState === 'function') updateChannelBtnActiveState();
         }
       });
     } catch (_) {}
@@ -104,9 +137,27 @@
           adFastForward: nv.adFastForward !== false,
           sponsorBlock: nv.sponsorBlock !== false,
           autoSubtitle: nv.autoSubtitle !== false,
-          closeChapterOnSelect: !!nv.closeChapterOnSelect
+          closeChapterOnSelect: !!nv.closeChapterOnSelect,
+          pipEnabled: nv.pipEnabled !== false,
+          pipPosition: ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'manual'].includes(nv.pipPosition) ? nv.pipPosition : 'bottom-right',
+          endScreenEnabled: nv.endScreenEnabled !== false,
+          endScreenBeforeSec: Math.max(0, Number(nv.endScreenBeforeSec) || 0),
+          ytThumbQuickSave: nv.ytThumbQuickSave !== false,
+          bedtimeEnabled: !!nv.bedtimeEnabled,
+          bedtimeStart: typeof nv.bedtimeStart === 'string' ? nv.bedtimeStart : '23:30',
+          bedtimeEnd: typeof nv.bedtimeEnd === 'string' ? nv.bedtimeEnd : '06:00',
+          breakEnabled: !!nv.breakEnabled,
+          breakMinutes: Math.max(5, Number(nv.breakMinutes) || 60)
         };
         renderSponsorBar();
+        updatePipState();
+        injectThumbQuickSaveButtons();
+      } else if (area === 'local' && changes.tubeFolio_yt_tools_ui_settings && changes.tubeFolio_yt_tools_ui_settings.newValue) {
+        const nu = changes.tubeFolio_yt_tools_ui_settings.newValue;
+        uiSettings.channelHideMembersOnly = !!nu.channelHideMembersOnly;
+        uiSettings.channelHideWatched = !!nu.channelHideWatched;
+        if (typeof applyChannelPageFilters === 'function') applyChannelPageFilters();
+        if (typeof updateChannelBtnActiveState === 'function') updateChannelBtnActiveState();
       }
     });
   } catch (_) {}
@@ -129,6 +180,7 @@
         vertical-align: top;
       }
       .tf-yt-btn:hover { opacity: 1; }
+      .tf-yt-btn.tf-yt-hidden { display: none !important; }
       .tf-yt-badge {
         position: absolute;
         top: 6px;
@@ -322,6 +374,230 @@
         font-size: 12px;
         box-shadow: 0 6px 20px rgba(0,0,0,0.4);
       }
+      #tf-pip-box {
+        position: fixed;
+        width: 380px;
+        height: 214px;
+        z-index: 999999;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 12px 36px rgba(0,0,0,0.7);
+        border: 1px solid rgba(255,255,255,0.18);
+      }
+      #tf-pip-canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: pointer;
+        background: #000;
+      }
+      #tf-pip-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 28px;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 8px;
+        background: linear-gradient(to bottom, rgba(0,0,0,0.82), transparent);
+        color: #fff;
+        font-size: 11px;
+        cursor: move;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      #tf-pip-box:hover #tf-pip-bar {
+        opacity: 1;
+      }
+      #tf-pip-progress {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 5px;
+        background: rgba(255,255,255,0.22);
+        cursor: pointer;
+        z-index: 10;
+      }
+      #tf-pip-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: #ef4444;
+        pointer-events: none;
+      }
+      #tf-endscreen-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 85;
+        background: rgba(12, 12, 14, 0.9);
+        backdrop-filter: blur(8px);
+        display: flex;
+        flex-direction: column;
+        padding: 18px 22px;
+        color: #fff;
+        font-family: "YouTube Sans", Roboto, Arial, sans-serif;
+      }
+      .tf-es-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .tf-es-grid {
+        flex: 1;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        align-content: center;
+        gap: 12px;
+        min-height: 0;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+      }
+      .tf-es-card {
+        display: flex;
+        flex-direction: column;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 12px;
+        overflow: hidden;
+        cursor: pointer;
+        text-decoration: none;
+        color: #fff;
+        transition: transform 0.15s, background 0.15s;
+      }
+      .tf-es-card:hover {
+        transform: translateY(-2px);
+        background: rgba(255,255,255,0.12);
+      }
+      .tf-yt-thumb-qs-btn {
+        position: absolute !important;
+        bottom: 8px !important;
+        left: 8px !important;
+        z-index: 40 !important;
+        width: 28px !important;
+        height: 28px !important;
+        border-radius: 8px !important;
+        border: 1px solid rgba(255,255,255,0.22) !important;
+        background: rgba(0,0,0,0.78) !important;
+        color: #fff !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        cursor: pointer !important;
+        opacity: 0.85;
+        transition: opacity 0.15s, background 0.15s;
+        padding: 0 !important;
+      }
+      .tf-yt-thumb-qs-btn:hover {
+        opacity: 1 !important;
+        background: rgba(0,0,0,0.95) !important;
+      }
+      .tf-yt-thumb-qs-btn.tf-qs-saved {
+        background: #2563eb !important;
+        opacity: 1 !important;
+      }
+      #tf-channel-folder-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 16px;
+        margin-left: 8px;
+        box-sizing: border-box;
+        border-radius: 9999px;
+        border: 1px solid rgba(255,255,255,0.18);
+        background: rgba(255,255,255,0.1);
+        color: #f1f1f1;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+        flex-shrink: 0;
+        align-self: center;
+        cursor: pointer;
+        transition: background 0.15s;
+        vertical-align: middle;
+      }
+      #tf-channel-folder-btn:hover {
+        background: rgba(255,255,255,0.2);
+      }
+      #tf-channel-folder-btn.tf-ch-filter-active {
+        border-color: rgba(59, 130, 246, 0.85);
+        background: rgba(37, 99, 235, 0.25);
+        color: #93c5fd;
+      }
+      .tf-ch-filtered-hide {
+        display: none !important;
+      }
+      .tf-ch-menu-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #f4f4f5;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        text-align: left;
+      }
+      .tf-ch-menu-btn:hover {
+        background: rgba(255,255,255,0.1);
+      }
+      .tf-ch-menu-pill {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 9999px;
+        background: rgba(255,255,255,0.12);
+        color: #a1a1aa;
+      }
+      .tf-ch-menu-pill.tf-on {
+        background: #2563eb;
+        color: #fff;
+      }
+      .tf-ch-folder-list {
+        border-top: 1px solid rgba(255,255,255,0.1);
+        margin-top: 4px;
+        padding-top: 4px;
+        max-height: 240px;
+        overflow-y: auto;
+      }
+      #tf-yt-notify-container {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 100001;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 340px;
+        max-width: calc(100vw - 32px);
+        pointer-events: none;
+        font-family: "YouTube Sans", Roboto, Arial, sans-serif;
+      }
+      .tf-yt-notify-card {
+        pointer-events: auto;
+        background: rgba(24, 24, 27, 0.96);
+        backdrop-filter: blur(10px);
+        color: #f4f4f5;
+        border: 1px solid rgba(255,255,255,0.16);
+        border-radius: 14px;
+        box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -399,6 +675,11 @@
       pop.style.top = '72px';
       pop.style.bottom = 'auto';
       pop.style.maxHeight = 'calc(100vh - 144px)';
+    } else if (options.placement === 'below') {
+      const rect = btn.getBoundingClientRect();
+      pop.style.left = `${Math.max(12, Math.min(window.innerWidth - 316, rect.left))}px`;
+      pop.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 8)}px`;
+      pop.style.bottom = 'auto';
     } else {
       const rect = btn.getBoundingClientRect();
       pop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
@@ -466,7 +747,7 @@
     tsItemsCache = items;
     const btn = document.getElementById('tf-btn-timestamps');
     if (btn) {
-      btn.style.display = items.length > 0 ? 'inline-flex' : 'none';
+      btn.classList.toggle('tf-yt-hidden', items.length === 0);
       const badge = btn.querySelector('.tf-yt-badge');
       if (badge) badge.textContent = String(items.length);
     }
@@ -893,6 +1174,11 @@
     const video = document.querySelector('video.html5-main-video');
     if (!player || !video) return;
 
+    if (document.getElementById('tf-endscreen-overlay')) {
+      const cancelAutoNav = document.querySelector('.ytp-autonav-endscreen-upnext-cancel-button, .ytp-upnext-cancel-button');
+      if (cancelAutoNav) cancelAutoNav.click();
+    }
+
     const overlayClose = document.querySelector('.ytp-ad-overlay-close-button');
     if (overlayClose && settings.adFastForward) overlayClose.click();
 
@@ -913,6 +1199,89 @@
       adSavedState = null;
     }
   }
+
+  const FOLDER_ICON_SVGS = {
+    folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    'gamepad-2': '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+    'graduation-cap': '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+    briefcase: '<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
+  };
+
+  function renderFolderIconMarkup(folder) {
+    if (folder && folder.iconImage && String(folder.iconImage).startsWith('data:image/')) {
+      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0;overflow:hidden;"><img src="${escapeHtml(folder.iconImage)}" alt="" style="width:100%;height:100%;object-fit:contain;"></span>`;
+    }
+    const color = (folder && folder.color) || '#3b82f6';
+    const iconPath = FOLDER_ICON_SVGS[(folder && folder.icon) || 'folder'] || FOLDER_ICON_SVGS.folder;
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:${escapeHtml(color)};color:#fff;flex-shrink:0;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${iconPath}</svg></span>`;
+  }
+
+  function renderFolderPickerInto(bodyEl, chId, { closeOnSelect = true, onDone } = {}) {
+    if (!chId) {
+      bodyEl.innerHTML = '<div style="padding:12px;text-align:center;color:#a1a1aa;font-size:11px;">チャンネルIDを取得できませんでした</div>';
+      return;
+    }
+    bodyEl.innerHTML = '<div style="padding:12px;text-align:center;color:#a1a1aa;font-size:11px;">読み込み中...</div>';
+    chrome.runtime.sendMessage({ action: 'GET_TUBEFOLIO_FOLDERS' }, (res) => {
+      const list = (res && res.success && Array.isArray(res.folders)) ? res.folders : [];
+      bodyEl.innerHTML = '';
+      if (list.length === 0) {
+        bodyEl.innerHTML = '<div style="padding:16px;text-align:center;color:#a1a1aa;">フォルダがありません</div>';
+        return;
+      }
+      const idSet = new Set(list.map(f => f.id));
+      const ordered = [];
+      const visited = new Set();
+      const walkTree = (pid, depth) => {
+        list.filter(f => (f.parentId && idSet.has(f.parentId) ? f.parentId : null) === pid).forEach(f => {
+          if (visited.has(f.id)) return;
+          visited.add(f.id);
+          ordered.push({ f, depth });
+          walkTree(f.id, depth + 1);
+        });
+      };
+      walkTree(null, 0);
+      list.forEach(f => { if (!visited.has(f.id)) ordered.push({ f, depth: 0 }); });
+
+      ordered.forEach(({ f, depth }) => {
+        const hasCh = Array.isArray(f.channelIds) && f.channelIds.includes(chId);
+        const chCount = Array.isArray(f.channelIds) ? f.channelIds.length : 0;
+        const row = document.createElement('div');
+        row.className = 'tf-yt-row';
+        row.style.paddingLeft = `${10 + Math.min(depth, 4) * 14}px`;
+        row.innerHTML = `
+          ${renderFolderIconMarkup(f)}
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
+          <span style="font-size:10px;color:#a1a1aa;font-family:monospace;">${hasCh ? '✓ ' : ''}${chCount}</span>
+        `;
+        row.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          chrome.runtime.sendMessage({ action: 'TOGGLE_CHANNEL_IN_FOLDER', folderId: f.id, channelId: chId }, (r2) => {
+            if (r2 && r2.success) {
+              showYtToast(r2.added ? `「${f.name}」に追加しました` : `「${f.name}」から削除しました`);
+              if (!closeOnSelect) {
+                renderFolderPickerInto(bodyEl, chId, { closeOnSelect, onDone });
+              }
+            }
+          });
+          if (closeOnSelect && typeof onDone === 'function') onDone();
+        });
+        bodyEl.appendChild(row);
+      });
+    });
+  }
+
+  function openFolderPickerPopup(anchorBtn, chId, placement = 'default') {
+    if (!chId) { showYtToast('チャンネルIDを取得できませんでした'); return; }
+    const pop = createPopupNearBtn(anchorBtn, 'フォルダ', placement === 'below' ? { placement: 'below' } : {});
+    const body = pop.querySelector('.tf-yt-popup-body');
+    renderFolderPickerInto(body, chId, { closeOnSelect: true, onDone: () => pop.remove() });
+  }
+  window.__tfOpenFolderPickerPopup = openFolderPickerPopup;
 
   // 6. プレイヤー右ツールバーへのアイコン注入
   function ensureToolbarButtons() {
@@ -938,7 +1307,7 @@
     if (currentLangIsJa !== null) updateLangBadgeUI(currentLangIsJa);
 
     const tsBtn = makeBtn('tf-btn-timestamps', 'タイムスタンプ一覧', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>', true);
-    tsBtn.style.display = tsItemsCache.length > 0 ? 'inline-flex' : 'none';
+    tsBtn.classList.toggle('tf-yt-hidden', tsItemsCache.length === 0);
     tsBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (isPopupOpenFor(tsBtn)) { closeAllPopups(); return; }
@@ -1208,76 +1577,11 @@
       });
     });
 
-    const FOLDER_ICON_SVGS = {
-      folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
-      star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
-      heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
-      flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
-      music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
-      'gamepad-2': '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
-      'graduation-cap': '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
-      briefcase: '<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
-    };
-    const renderFolderIconMarkup = (folder) => {
-      if (folder && folder.iconImage && String(folder.iconImage).startsWith('data:image/')) {
-        return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0;overflow:hidden;"><img src="${escapeHtml(folder.iconImage)}" alt="" style="width:100%;height:100%;object-fit:contain;"></span>`;
-      }
-      const color = (folder && folder.color) || '#3b82f6';
-      const iconPath = FOLDER_ICON_SVGS[(folder && folder.icon) || 'folder'] || FOLDER_ICON_SVGS.folder;
-      return `<span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:5px;background:${escapeHtml(color)};color:#fff;flex-shrink:0;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${iconPath}</svg></span>`;
-    };
-
     const fdBtn = makeBtn('tf-btn-folder', 'フォルダに追加', '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>');
     fdBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (isPopupOpenFor(fdBtn)) { closeAllPopups(); return; }
-      const chId = getWatchChannelId();
-      if (!chId) { showYtToast('チャンネルIDを取得できませんでした'); return; }
-      const pop = createPopupNearBtn(fdBtn, 'フォルダ');
-      const body = pop.querySelector('.tf-yt-popup-body');
-      chrome.runtime.sendMessage({ action: 'GET_TUBEFOLIO_FOLDERS' }, (res) => {
-        const list = (res && res.success && Array.isArray(res.folders)) ? res.folders : [];
-        body.innerHTML = '';
-        if (list.length === 0) {
-          body.innerHTML = '<div style="padding:16px;text-align:center;color:#a1a1aa;">フォルダがありません</div>';
-          return;
-        }
-        const idSet = new Set(list.map(f => f.id));
-        const ordered = [];
-        const visited = new Set();
-        const walkTree = (pid, depth) => {
-          list.filter(f => (f.parentId && idSet.has(f.parentId) ? f.parentId : null) === pid).forEach(f => {
-            if (visited.has(f.id)) return;
-            visited.add(f.id);
-            ordered.push({ f, depth });
-            walkTree(f.id, depth + 1);
-          });
-        };
-        walkTree(null, 0);
-        list.forEach(f => { if (!visited.has(f.id)) ordered.push({ f, depth: 0 }); });
-
-        ordered.forEach(({ f, depth }) => {
-          const hasCh = Array.isArray(f.channelIds) && f.channelIds.includes(chId);
-          const chCount = Array.isArray(f.channelIds) ? f.channelIds.length : 0;
-          const row = document.createElement('div');
-          row.className = 'tf-yt-row';
-          row.style.paddingLeft = `${10 + Math.min(depth, 4) * 14}px`;
-          row.innerHTML = `
-            ${renderFolderIconMarkup(f)}
-            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.name)}</span>
-            <span style="font-size:10px;color:#a1a1aa;font-family:monospace;">${hasCh ? '✓ ' : ''}${chCount}</span>
-          `;
-          row.addEventListener('click', () => {
-            chrome.runtime.sendMessage({ action: 'TOGGLE_CHANNEL_IN_FOLDER', folderId: f.id, channelId: chId }, (r2) => {
-              if (r2 && r2.success) {
-                showYtToast(r2.added ? `「${f.name}」に追加しました` : `「${f.name}」から削除しました`);
-              }
-            });
-            pop.remove();
-          });
-          body.appendChild(row);
-        });
-      });
+      openFolderPickerPopup(fdBtn, getWatchChannelId(), 'default');
     });
 
     const firstChild = rightControls.firstChild;
@@ -1294,17 +1598,60 @@
       subtitleRetryCount = 0;
       currentLangIsJa = null;
       commentFinishedForVideo = '';
+      pipDismissedForVideo = '';
+      endScreenShownForVideo = '';
+      watched90RecordedForVideo = '';
+      removeEndScreenOverlay();
+      tsItemsCache = [];
+      const tsBtnEl = document.getElementById('tf-btn-timestamps');
+      if (tsBtnEl) tsBtnEl.classList.add('tf-yt-hidden');
       fetchSponsorSegments(vid);
       fetchWatchDetails(vid);
       setTimeout(() => applyAutoSubtitle(vid), 1000);
     }
     injectStyles();
     ensureToolbarButtons();
+    bindVideoEvents();
+    updatePipState();
     if (uiSettings.commentVisible && commentFinishedForVideo !== vid && !commentOverlayOpen && document.getElementById('movie_player')) {
       toggleCommentOverlay(true);
     }
 
     const video = document.querySelector('video.html5-main-video');
+    if (video && video.duration > 10 && video.currentTime > 1) {
+      const pct = Math.min(100, Math.round((video.currentTime / video.duration) * 100));
+      const prevPct = Number(lastSavedProgressByVideo[vid]) || 0;
+      if (Math.abs(pct - prevPct) >= 5 || (pct > 90 && prevPct <= 90)) {
+        lastSavedProgressByVideo[vid] = pct;
+        try {
+          chrome.storage.local.get(['tubeFolio_video_progress_map'], (res) => {
+            const map = (res && res.tubeFolio_video_progress_map && typeof res.tubeFolio_video_progress_map === 'object') ? { ...res.tubeFolio_video_progress_map } : {};
+            map[vid] = pct;
+            const keys = Object.keys(map);
+            if (keys.length > 1000) {
+              keys.slice(0, keys.length - 1000).forEach(k => delete map[k]);
+            }
+            chrome.storage.local.set({ tubeFolio_video_progress_map: map }).catch(() => {});
+          });
+        } catch (_) {}
+      }
+    }
+    if (video && video.duration > 0 && (video.currentTime / video.duration) > 0.9 && watched90RecordedForVideo !== vid) {
+      watched90RecordedForVideo = vid;
+      try {
+        chrome.storage.local.get(['tubeFolio_watched_90_ids'], (res) => {
+          const prev = (res && Array.isArray(res.tubeFolio_watched_90_ids)) ? res.tubeFolio_watched_90_ids : [];
+          if (!prev.includes(vid)) {
+            const next = [...prev, vid].slice(-2000);
+            chrome.storage.local.set({ tubeFolio_watched_90_ids: next }).catch(() => {});
+          }
+        });
+      } catch (_) {}
+    }
+    if (video && video.ended && settings.endScreenEnabled && endScreenShownForVideo !== vid) {
+      endScreenShownForVideo = vid;
+      showEndScreenOverlay();
+    }
     if (video && settings.sponsorBlock && sbSegments.length > 0 && !video.paused) {
       const t = video.currentTime;
       for (const seg of sbSegments) {
@@ -1332,13 +1679,644 @@
         return;
       }
     }
-    if (!e.target.closest('.tf-yt-popup') && !e.target.closest('.tf-yt-btn')) {
+    if (!e.target.closest('.tf-yt-popup') && !e.target.closest('.tf-yt-btn') && !e.target.closest('#tf-channel-folder-btn')) {
       closeAllPopups();
     }
   }, true);
 
+  function applyPipPosition(box) {
+    if (!box) return;
+    box.style.left = '';
+    box.style.right = '';
+    box.style.top = '';
+    box.style.bottom = '';
+    const pos = settings.pipPosition || 'bottom-right';
+    if (pos === 'manual' && typeof uiSettings.pipManualLeft === 'number' && typeof uiSettings.pipManualTop === 'number') {
+      box.style.left = `${Math.max(8, Math.min(window.innerWidth - 388, uiSettings.pipManualLeft))}px`;
+      box.style.top = `${Math.max(8, Math.min(window.innerHeight - 222, uiSettings.pipManualTop))}px`;
+    } else if (pos === 'top-left') {
+      box.style.left = '16px';
+      box.style.top = '72px';
+    } else if (pos === 'top-right') {
+      box.style.right = '16px';
+      box.style.top = '72px';
+    } else if (pos === 'bottom-left') {
+      box.style.left = '16px';
+      box.style.bottom = '16px';
+    } else {
+      box.style.right = '16px';
+      box.style.bottom = '16px';
+    }
+  }
+
+  function destroyPipBox() {
+    if (pipRafId) {
+      cancelAnimationFrame(pipRafId);
+      pipRafId = 0;
+    }
+    const box = document.getElementById('tf-pip-box');
+    if (box) box.remove();
+  }
+
+  function updatePipState() {
+    const player = document.getElementById('movie_player');
+    if (!player) return;
+    const isFullscreen = !!document.fullscreenElement || player.classList.contains('ytp-fullscreen');
+    const vid = getWatchVideoId();
+
+    if (!settings.pipEnabled || isFullscreen || !vid || pipDismissedForVideo === vid || window.location.pathname !== '/watch') {
+      destroyPipBox();
+      return;
+    }
+
+    const candidates = ['#player-full-bleed-container', '#full-bleed-container', '#player-container-outer', '#player-container-inner', '#player'];
+    let visibleContainer = null;
+    let visibleRect = null;
+    for (const sel of candidates) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 100 && r.width > 100) {
+        visibleContainer = el;
+        visibleRect = r;
+        break;
+      }
+    }
+    const shouldPip = window.scrollY > 250 && !!visibleContainer && visibleRect.bottom < 60;
+    if (!shouldPip) {
+      destroyPipBox();
+      return;
+    }
+
+    let box = document.getElementById('tf-pip-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'tf-pip-box';
+      box.innerHTML = `
+        <canvas id="tf-pip-canvas" width="760" height="428"></canvas>
+        <div id="tf-pip-bar">
+          <span style="font-weight:600;opacity:0.9;">ミニプレイヤー (ドラッグで移動)</span>
+          <div style="display:flex;gap:4px;">
+            <button type="button" data-pip-corner="top-left" class="tf-co-btn" title="左上">↖</button>
+            <button type="button" data-pip-corner="top-right" class="tf-co-btn" title="右上">↗</button>
+            <button type="button" data-pip-corner="bottom-left" class="tf-co-btn" title="左下">↙</button>
+            <button type="button" data-pip-corner="bottom-right" class="tf-co-btn" title="右下">↘</button>
+            <button type="button" data-pip-close class="tf-co-btn" title="閉じる">✕</button>
+          </div>
+        </div>
+        <div id="tf-pip-progress"><div id="tf-pip-progress-fill"></div></div>
+      `;
+      applyPipPosition(box);
+
+      const canvas = box.querySelector('#tf-pip-canvas');
+      const fill = box.querySelector('#tf-pip-progress-fill');
+      const bar = box.querySelector('#tf-pip-bar');
+
+      canvas.addEventListener('click', () => {
+        const v = document.querySelector('video.html5-main-video');
+        if (!v) return;
+        if (v.paused) v.play().catch(() => {});
+        else v.pause();
+      });
+
+      box.querySelector('#tf-pip-progress').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const v = document.querySelector('video.html5-main-video');
+        if (!v || !v.duration) return;
+        const r = ev.currentTarget.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+        seekVideoTo(ratio * v.duration);
+      });
+
+      bar.querySelector('[data-pip-close]').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        pipDismissedForVideo = getWatchVideoId();
+        destroyPipBox();
+      });
+
+      bar.querySelectorAll('[data-pip-corner]').forEach(b => {
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const c = b.getAttribute('data-pip-corner');
+          settings.pipPosition = c;
+          chrome.storage.local.get(['tubeFolio_yt_tools_settings'], (r) => {
+            const cur = (r && r.tubeFolio_yt_tools_settings) || {};
+            chrome.storage.local.set({ tubeFolio_yt_tools_settings: { ...cur, pipPosition: c } }).catch(() => {});
+          });
+          applyPipPosition(box);
+        });
+      });
+
+      let startX = 0, startY = 0, origL = 0, origT = 0;
+      bar.addEventListener('mousedown', (ev) => {
+        if (ev.target.closest('button')) return;
+        pipDragging = true;
+        const bRect = box.getBoundingClientRect();
+        startX = ev.clientX;
+        startY = ev.clientY;
+        origL = bRect.left;
+        origT = bRect.top;
+        ev.preventDefault();
+      });
+      window.addEventListener('mousemove', (ev) => {
+        if (!pipDragging) return;
+        const nl = Math.max(8, Math.min(window.innerWidth - 388, origL + (ev.clientX - startX)));
+        const nt = Math.max(8, Math.min(window.innerHeight - 222, origT + (ev.clientY - startY)));
+        box.style.right = 'auto';
+        box.style.bottom = 'auto';
+        box.style.left = `${nl}px`;
+        box.style.top = `${nt}px`;
+        uiSettings.pipManualLeft = nl;
+        uiSettings.pipManualTop = nt;
+        settings.pipPosition = 'manual';
+      });
+      window.addEventListener('mouseup', () => {
+        if (!pipDragging) return;
+        pipDragging = false;
+        saveUiSettings();
+        chrome.storage.local.get(['tubeFolio_yt_tools_settings'], (r) => {
+          const cur = (r && r.tubeFolio_yt_tools_settings) || {};
+          chrome.storage.local.set({ tubeFolio_yt_tools_settings: { ...cur, pipPosition: 'manual' } }).catch(() => {});
+        });
+      });
+
+      document.body.appendChild(box);
+
+      const ctx = canvas.getContext('2d');
+      const drawLoop = () => {
+        if (!document.getElementById('tf-pip-box')) return;
+        const v = document.querySelector('video.html5-main-video');
+        if (v && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0 && ctx) {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const scale = Math.min(canvas.width / v.videoWidth, canvas.height / v.videoHeight);
+          const dw = v.videoWidth * scale;
+          const dh = v.videoHeight * scale;
+          const dx = (canvas.width - dw) / 2;
+          const dy = (canvas.height - dh) / 2;
+          ctx.drawImage(v, dx, dy, dw, dh);
+        }
+        if (v && v.duration && fill) {
+          fill.style.width = `${Math.min(100, (v.currentTime / v.duration) * 100)}%`;
+        }
+        pipRafId = requestAnimationFrame(drawLoop);
+      };
+      pipRafId = requestAnimationFrame(drawLoop);
+    } else if (!pipDragging) {
+      applyPipPosition(box);
+    }
+  }
+
+  function removeEndScreenOverlay() {
+    const el = document.getElementById('tf-endscreen-overlay');
+    if (el) el.remove();
+  }
+
+  function showEndScreenOverlay() {
+    if (!settings.endScreenEnabled) return;
+    const player = document.getElementById('movie_player');
+    if (!player) return;
+    removeEndScreenOverlay();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'tf-endscreen-overlay';
+    try {
+      const chime = new Audio(chrome.runtime.getURL('sounds/endscreen_chime.mp3'));
+      chime.volume = 0.8;
+      chime.play().catch(() => {});
+    } catch (_) {}
+    overlay.innerHTML = `
+      <div class="tf-es-head">
+        <span style="font-size:14px;font-weight:700;">次におすすめの動画</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="tf-es-reroll" class="tf-co-btn" style="padding:4px 10px;font-size:11px;">選び直し</button>
+          <button type="button" id="tf-es-close" class="tf-co-btn" style="padding:4px 10px;font-size:11px;">閉じる ✕</button>
+        </div>
+      </div>
+      <div class="tf-es-grid" id="tf-es-grid">
+        <div style="grid-column:1 / -1;display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:12px;">おすすめ動画を取得中...</div>
+      </div>
+    `;
+    overlay.querySelector('#tf-es-close').addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeEndScreenOverlay();
+    });
+
+    const loadRecommendations = () => {
+      const grid = overlay.querySelector('#tf-es-grid');
+      if (grid) grid.innerHTML = '<div style="grid-column:1 / -1;display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:12px;">おすすめ動画を選出中...</div>';
+      const listMatch = (window.location.search || '').match(/[?&]list=([^&]+)/);
+      const currentListId = listMatch ? decodeURIComponent(listMatch[1]) : '';
+      chrome.runtime.sendMessage({
+        action: 'GET_END_SCREEN_RECOMMENDATIONS',
+        currentVideoId: getWatchVideoId(),
+        currentListId
+      }, (res) => {
+        if (!document.getElementById('tf-endscreen-overlay')) return;
+        const videos = (res && res.success && Array.isArray(res.videos)) ? res.videos : [];
+        if (videos.length === 0) {
+          grid.innerHTML = '<div style="grid-column:1 / -1;display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:12px;">再生リストにおすすめ可能な動画が見つかりませんでした</div>';
+          return;
+        }
+        grid.innerHTML = videos.slice(0, 4).map(v => `
+          <a class="tf-es-card" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}">
+            <div style="position:relative;aspect-ratio:16/9;width:100%;background:#000;overflow:hidden;">
+              <img src="${escapeHtml(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)}" alt="" style="width:100%;height:100%;object-fit:contain;">
+              ${v.isNextInPlaylist ? '<span style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:4px;background:rgba(37,99,235,0.9);color:#fff;font-size:10px;font-weight:700;">次の動画</span>' : ''}
+            </div>
+            <div style="padding:7px 9px;">
+              <div style="font-size:11px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(v.title || v.id)}</div>
+            </div>
+          </a>
+        `).join('');
+      });
+    };
+
+    overlay.querySelector('#tf-es-reroll').addEventListener('click', (e) => {
+      e.stopPropagation();
+      loadRecommendations();
+    });
+
+    player.appendChild(overlay);
+    loadRecommendations();
+  }
+
+  function bindVideoEvents() {
+    const video = document.querySelector('video.html5-main-video');
+    if (!video || video.dataset.tfBound === '1') return;
+    video.dataset.tfBound = '1';
+    video.addEventListener('ended', () => {
+      const vid = getWatchVideoId();
+      if (settings.endScreenEnabled && vid && endScreenShownForVideo !== vid) {
+        endScreenShownForVideo = vid;
+        showEndScreenOverlay();
+      }
+      const cancelAutoNav = document.querySelector('.ytp-autonav-endscreen-upnext-cancel-button, .ytp-upnext-cancel-button');
+      if (cancelAutoNav) cancelAutoNav.click();
+    });
+    video.addEventListener('timeupdate', () => {
+      const beforeSec = Math.max(0, Number(settings.endScreenBeforeSec) || 0);
+      const vid = getWatchVideoId();
+      if (settings.endScreenEnabled && beforeSec > 0 && vid && video.duration > beforeSec + 2 && !video.paused) {
+        if ((video.duration - video.currentTime) <= beforeSec && endScreenShownForVideo !== vid) {
+          endScreenShownForVideo = vid;
+          showEndScreenOverlay();
+        }
+      }
+      if (document.getElementById('tf-endscreen-overlay') && video.duration > 1 && (video.duration - video.currentTime) <= 0.35 && !video.paused) {
+        video.pause();
+      }
+    });
+    video.addEventListener('play', () => {
+      const beforeSec = Math.max(0, Number(settings.endScreenBeforeSec) || 0);
+      if (!video.duration || video.currentTime < video.duration - beforeSec - 2) {
+        removeEndScreenOverlay();
+      }
+    });
+  }
+
+  window.addEventListener('scroll', () => {
+    if (window.location.pathname === '/watch') updatePipState();
+  }, { passive: true });
+  document.addEventListener('fullscreenchange', updatePipState);
+
+  function injectThumbQuickSaveButtons() {
+    if (!settings.ytThumbQuickSave) {
+      document.querySelectorAll('.tf-yt-thumb-qs-btn').forEach(el => el.remove());
+      return;
+    }
+    const selector = [
+      'a#thumbnail[href*="/watch?v="]',
+      'a#thumbnail[href*="/shorts/"]',
+      'a.yt-lockup-view-model__content-image[href*="/watch?v="]',
+      'a.yt-lockup-view-model__content-image[href*="/shorts/"]',
+      'a.yt-lockup-view-model-wiz__content-image[href*="/watch?v="]',
+      'a.yt-lockup-view-model-wiz__content-image[href*="/shorts/"]',
+      'ytd-thumbnail a[href*="/watch?v="]',
+      'ytd-thumbnail a[href*="/shorts/"]',
+      'yt-lockup-view-model a[href*="/watch?v="]',
+      'yt-lockup-view-model a[href*="/shorts/"]',
+      'ytm-shorts-lockup-view-model a[href*="/shorts/"]',
+      'ytm-shorts-lockup-view-model-v2 a[href*="/shorts/"]',
+      'ytd-grid-video-renderer a[href*="/watch?v="]',
+      'ytd-channel-featured-content-renderer a[href*="/watch?v="]'
+    ].join(', ');
+    const links = document.querySelectorAll(selector);
+    links.forEach(a => {
+      const href = a.getAttribute('href') || '';
+      const m = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || href.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+      if (!m) return;
+      const hasThumbVisual = a.id === 'thumbnail'
+        || !!a.querySelector('img, yt-img-shadow, yt-thumbnail-view-model')
+        || !!a.closest('ytd-thumbnail, yt-thumbnail-view-model, .shortsLockupViewModelHostThumbnailContainer');
+      if (!hasThumbVisual) return;
+      const vid = m[1];
+      const host = a.closest('ytd-thumbnail, yt-thumbnail-view-model, .shortsLockupViewModelHostThumbnailContainer') || a.querySelector('yt-thumbnail-view-model') || a;
+      if (host.querySelector('.tf-yt-thumb-qs-btn')) return;
+      if (getComputedStyle(host).position === 'static') {
+        host.style.position = 'relative';
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tf-yt-thumb-qs-btn';
+      btn.title = '後で見る（設定した再生リスト）に保存';
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const isSaved = btn.classList.contains('tf-qs-saved');
+        chrome.storage.local.get(['tubeFolio_quick_save_playlist_id', 'tubeFolio_quick_save_playlist_title'], (st) => {
+          const plId = (st && st.tubeFolio_quick_save_playlist_id) ? st.tubeFolio_quick_save_playlist_id : 'WL';
+          const plTitle = (st && st.tubeFolio_quick_save_playlist_title) ? st.tubeFolio_quick_save_playlist_title : '後で見る';
+          const nextAdd = !isSaved;
+          chrome.runtime.sendMessage({ action: 'TOGGLE_VIDEO_IN_PLAYLIST', playlistId: plId, videoId: vid, add: nextAdd }, (r2) => {
+            if (r2 && r2.success) {
+              btn.classList.toggle('tf-qs-saved', nextAdd);
+              btn.innerHTML = nextAdd
+                ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>'
+                : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+              showYtToast(nextAdd ? `「${plTitle}」に追加しました` : `「${plTitle}」から削除しました`);
+            } else {
+              showYtToast('再生リストへの保存に失敗しました');
+            }
+          });
+        });
+      });
+      host.appendChild(btn);
+    });
+  }
+
+  function isChannelPage() {
+    return /^\/(@[^/]+|channel\/UC[^/]+|c\/[^/]+|user\/[^/]+)/.test(window.location.pathname || '');
+  }
+
+  function getChannelPageId() {
+    const m = (window.location.pathname || '').match(/\/channel\/(UC[a-zA-Z0-9_-]+)/);
+    if (m) return m[1];
+    const canon = document.querySelector('link[rel="canonical"]');
+    if (canon) {
+      const cm = (canon.getAttribute('href') || '').match(/\/channel\/(UC[a-zA-Z0-9_-]+)/);
+      if (cm) return cm[1];
+    }
+    const metaId = document.querySelector('meta[itemprop="identifier"]');
+    if (metaId && /^UC[a-zA-Z0-9_-]+$/.test(metaId.getAttribute('content') || '')) {
+      return metaId.getAttribute('content');
+    }
+    const scripts = document.querySelectorAll('script');
+    for (const sc of scripts) {
+      const txt = sc.textContent || '';
+      if (!txt.includes('"externalId":"UC') && !txt.includes('"browseId":"UC')) continue;
+      const sm = txt.match(/"(?:externalId|browseId)":"(UC[a-zA-Z0-9_-]+)"/);
+      if (sm) return sm[1];
+    }
+    return '';
+  }
+
+  function isChannelVideoTab() {
+    return /^\/(@[^/]+|channel\/UC[^/]+|c\/[^/]+|user\/[^/]+)(\/(featured|videos|shorts))?\/?$/i.test(window.location.pathname || '');
+  }
+
+  function updateChannelBtnActiveState() {
+    const btn = document.getElementById('tf-channel-folder-btn');
+    if (!btn) return;
+    btn.classList.toggle('tf-ch-filter-active', Boolean(uiSettings.channelHideMembersOnly || uiSettings.channelHideWatched));
+  }
+
+  function getWatchedProgressPercent(card) {
+    if (!card) return 0;
+    if (card.querySelector('ytd-thumbnail-overlay-playback-status-renderer')) return 100;
+    const prog = card.querySelector('ytd-thumbnail-overlay-resume-playback-renderer #progress, .ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment, yt-thumbnail-overlay-progress-bar-view-model [style*="width"]');
+    if (!prog) return 0;
+    const w = prog.style && prog.style.width ? String(prog.style.width).trim() : '';
+    if (w.endsWith('%')) {
+      const pct = parseFloat(w);
+      return Number.isFinite(pct) ? pct : 0;
+    }
+    const rect = prog.getBoundingClientRect();
+    const pRect = prog.parentElement ? prog.parentElement.getBoundingClientRect() : null;
+    if (pRect && pRect.width > 0) {
+      return (rect.width / pRect.width) * 100;
+    }
+    return 0;
+  }
+
+  function applyChannelPageFilters() {
+    const cardSelector = 'ytd-rich-item-renderer, ytd-grid-video-renderer, ytd-video-renderer, ytd-reel-item-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, yt-lockup-view-model';
+    if (!isChannelVideoTab() || (!uiSettings.channelHideMembersOnly && !uiSettings.channelHideWatched)) {
+      document.querySelectorAll('.tf-ch-filtered-hide').forEach(el => el.classList.remove('tf-ch-filtered-hide'));
+      return;
+    }
+    const cards = document.querySelectorAll(cardSelector);
+    cards.forEach(card => {
+      if (card.parentElement && card.parentElement.closest(cardSelector)) return;
+      let shouldHide = false;
+      if (uiSettings.channelHideMembersOnly) {
+        if (card.querySelector('.badge-style-type-members-only, [aria-label*="メンバー限定"], [aria-label*="Members only"], [aria-label*="メンバーのみ"]')) {
+          shouldHide = true;
+        } else {
+          const badges = card.querySelectorAll('ytd-badge-supported-renderer, .badge, badge-shape, .yt-badge-shape__text, yt-badge-view-model');
+          for (const b of badges) {
+            if (/メンバー限定|メンバーのみ|Members only/i.test(b.textContent || '')) {
+              shouldHide = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!shouldHide && uiSettings.channelHideWatched) {
+        if (getWatchedProgressPercent(card) > 90) {
+          shouldHide = true;
+        }
+      }
+      card.classList.toggle('tf-ch-filtered-hide', shouldHide);
+    });
+  }
+
+  function openChannelToolsPopup(anchorBtn) {
+    const pop = createPopupNearBtn(anchorBtn, 'TubeFolio', { placement: 'below' });
+    const body = pop.querySelector('.tf-yt-popup-body');
+    body.innerHTML = '';
+
+    const folderBtn = document.createElement('button');
+    folderBtn.type = 'button';
+    folderBtn.className = 'tf-ch-menu-btn';
+    folderBtn.innerHTML = '<span>📁 フォルダ</span><span style="font-size:11px;color:#a1a1aa;">▾</span>';
+
+    const folderListEl = document.createElement('div');
+    folderListEl.className = 'tf-ch-folder-list';
+    folderListEl.style.display = 'none';
+    let folderLoaded = false;
+
+    folderBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const isOpen = folderListEl.style.display !== 'none';
+      folderListEl.style.display = isOpen ? 'none' : 'block';
+      if (!isOpen && !folderLoaded) {
+        folderLoaded = true;
+        renderFolderPickerInto(folderListEl, getChannelPageId(), { closeOnSelect: false });
+      }
+    });
+
+    const mkToggleBtn = (label, key) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tf-ch-menu-btn';
+      const renderState = () => {
+        const on = !!uiSettings[key];
+        b.innerHTML = `<span>${escapeHtml(label)}</span><span class="tf-ch-menu-pill ${on ? 'tf-on' : ''}">${on ? 'ON' : 'OFF'}</span>`;
+      };
+      renderState();
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        uiSettings[key] = !uiSettings[key];
+        saveUiSettings();
+        renderState();
+        updateChannelBtnActiveState();
+        applyChannelPageFilters();
+      });
+      return b;
+    };
+
+    body.appendChild(folderBtn);
+    body.appendChild(folderListEl);
+    body.appendChild(mkToggleBtn('メン限を非表示', 'channelHideMembersOnly'));
+    body.appendChild(mkToggleBtn('視聴済みを非表示', 'channelHideWatched'));
+  }
+
+  function syncChannelBtnSize(btn, container) {
+    if (!btn || !container) return;
+    const refBtn = container.querySelector('button:not(#tf-channel-folder-btn)');
+    if (!refBtn) return;
+    const rect = refBtn.getBoundingClientRect();
+    if (rect.height >= 30 && rect.height <= 52) {
+      btn.style.height = `${Math.round(rect.height)}px`;
+    }
+    const fs = getComputedStyle(refBtn).fontSize;
+    if (fs) btn.style.fontSize = fs;
+  }
+
+  function ensureChannelPageFolderButton() {
+    if (!isChannelPage()) {
+      const old = document.getElementById('tf-channel-folder-btn');
+      if (old) old.remove();
+      return;
+    }
+    const existing = document.getElementById('tf-channel-folder-btn');
+    if (existing) {
+      syncChannelBtnSize(existing, existing.parentElement);
+      updateChannelBtnActiveState();
+      return;
+    }
+    const actionsRow = document.querySelector('yt-flexible-actions-view-model, ytd-c4-tabbed-header-renderer #buttons, #page-header yt-subscribe-button-view-model');
+    if (!actionsRow) return;
+    const targetParent = actionsRow.tagName === 'YT-SUBSCRIBE-BUTTON-VIEW-MODEL' ? actionsRow.parentElement : actionsRow;
+    if (!targetParent) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'tf-channel-folder-btn';
+    btn.type = 'button';
+    btn.title = 'TubeFolio メニュー';
+    btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>TubeFolio</span>';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isPopupOpenFor(btn)) { closeAllPopups(); return; }
+      openChannelToolsPopup(btn);
+    });
+    targetParent.appendChild(btn);
+    syncChannelBtnSize(btn, targetParent);
+    updateChannelBtnActiveState();
+  }
+
+  const shownNotifyBannerIds = new Set();
+
+  function showCustomNotifyBanner(item) {
+    if (!item || !item.videoId) return;
+    if (!item.isTest) {
+      if (shownNotifyBannerIds.has(item.videoId)) return;
+      shownNotifyBannerIds.add(item.videoId);
+    }
+    injectStyles();
+    let container = document.getElementById('tf-yt-notify-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'tf-yt-notify-container';
+      document.body.appendChild(container);
+    }
+    while (container.children.length >= 4) {
+      container.firstElementChild.remove();
+    }
+    const badgeHtml = item.isTest
+      ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:9999px;background:rgba(245,158,11,0.16);color:#fcd34d;font-size:10px;font-weight:600;">🧪 通知テスト</span>'
+      : item.reason === 'keyword'
+        ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:9999px;background:rgba(59,130,246,0.16);color:#93c5fd;font-size:10px;font-weight:600;">✨ キーワード: ${escapeHtml(item.matchedKeyword || '')}</span>`
+        : '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:9999px;background:rgba(16,185,129,0.16);color:#6ee7b7;font-size:10px;font-weight:600;">🔔 新着動画</span>';
+
+    chrome.storage.local.get(['tubeFolio_quick_save_playlist_id', 'tubeFolio_quick_save_playlist_title'], (st) => {
+      const plId = (st && st.tubeFolio_quick_save_playlist_id) ? st.tubeFolio_quick_save_playlist_id : 'WL';
+      const plTitle = (st && st.tubeFolio_quick_save_playlist_title) ? st.tubeFolio_quick_save_playlist_title : '後で見る';
+
+      const card = document.createElement('div');
+      card.className = 'tf-yt-notify-card';
+      card.style.cssText = 'pointer-events:auto;background:rgba(28,28,30,0.95);backdrop-filter:blur(12px);border-radius:16px;border:1px solid rgba(63,63,70,0.85);box-shadow:0 20px 40px rgba(0,0,0,0.6);padding:12px;display:flex;flex-direction:column;gap:10px;color:#f5f5f4;';
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          ${badgeHtml}
+        </div>
+        <div data-tf-n-open style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+          <img src="${escapeHtml(item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`)}" alt="" style="width:96px;height:56px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#1c1917;border:1px solid rgba(63,63,70,0.6);">
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:12px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#f5f5f4;">${escapeHtml(item.title || item.videoId)}</div>
+            <div style="font-size:11px;color:#a8a29e;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.channel || '')}</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;">
+          <button type="button" data-tf-n-wl style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;border:none;background:#292524;color:#f5f5f4;font-size:11px;font-weight:500;cursor:pointer;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>${escapeHtml(plTitle)}</span>
+          </button>
+          <button type="button" data-tf-n-close style="background:transparent;border:none;color:#a8a29e;font-size:11px;cursor:pointer;padding:2px 6px;">閉じる</button>
+        </div>
+      `;
+      let timer = setTimeout(() => { if (card.parentNode) card.remove(); }, 12000);
+      card.addEventListener('mouseenter', () => { clearTimeout(timer); });
+      card.addEventListener('mouseleave', () => { timer = setTimeout(() => { if (card.parentNode) card.remove(); }, 6000); });
+      card.querySelector('[data-tf-n-close]').addEventListener('click', () => card.remove());
+      card.querySelector('[data-tf-n-open]').addEventListener('click', () => {
+        window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}`, '_blank', 'noopener,noreferrer');
+        card.remove();
+      });
+      card.querySelector('[data-tf-n-wl]').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const wlBtn = ev.currentTarget;
+        chrome.runtime.sendMessage({ action: 'TOGGLE_VIDEO_IN_PLAYLIST', playlistId: plId, videoId: item.videoId, add: true }, (r2) => {
+          if (r2 && r2.success) {
+            wlBtn.innerHTML = '<span>✓ 保存済み</span>';
+            wlBtn.style.background = '#2563eb';
+            wlBtn.style.color = '#fff';
+          }
+        });
+      });
+      container.appendChild(card);
+    });
+  }
+
+  try {
+    chrome.runtime.onMessage.addListener((req) => {
+      if (req && req.action === 'SHOW_CUSTOM_NOTIFY_BANNER' && req.item) {
+        showCustomNotifyBanner(req.item);
+      }
+    });
+  } catch (_) {}
+
   window.addEventListener('yt-navigate-finish', () => {
-    setTimeout(onVideoTick, 500);
+    setTimeout(() => {
+      injectStyles();
+      injectThumbQuickSaveButtons();
+      ensureChannelPageFolderButton();
+      applyChannelPageFilters();
+      onVideoTick();
+    }, 500);
   });
 
   setInterval(tickAdFastForward, 250);
@@ -1367,11 +2345,151 @@
       }
     }
   }, 50);
+  function getBedtimeSessionKey(now, startStr, endStr) {
+    const parseHm = (s) => {
+      const m = String(s || '').match(/^(\d{1,2}):(\d{2})$/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+    };
+    const startMin = parseHm(startStr);
+    const endMin = parseHm(endStr);
+    if (startMin < 0 || endMin < 0 || startMin === endMin) return '';
+    const curMin = now.getHours() * 60 + now.getMinutes();
+    const fmtDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (startMin < endMin) {
+      if (curMin >= startMin && curMin < endMin) return `${fmtDate(now)}_${startStr}_${endStr}`;
+      return '';
+    }
+    if (curMin >= startMin) {
+      return `${fmtDate(now)}_${startStr}_${endStr}`;
+    }
+    if (curMin < endMin) {
+      const prev = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      return `${fmtDate(prev)}_${startStr}_${endStr}`;
+    }
+    return '';
+  }
+
+  function showBedtimeOverlay(sessionKey) {
+    if (document.getElementById('tf-bedtime-overlay')) return;
+    const video = document.querySelector('video.html5-main-video');
+    if (video && !video.paused) video.pause();
+    const ov = document.createElement('div');
+    ov.id = 'tf-bedtime-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(10,10,14,0.92);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;color:#fff;font-family:"YouTube Sans",Roboto,Arial,sans-serif;padding:20px;';
+    ov.innerHTML = `
+      <div style="max-width:420px;width:100%;background:#18181b;border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:24px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.75);">
+        <div style="font-size:32px;margin-bottom:8px;">🌙</div>
+        <h2 style="font-size:20px;font-weight:700;margin:0 0 6px;">就寝時間です</h2>
+        <p style="font-size:12px;color:#a1a1aa;margin:0 0 18px;">設定時間帯: ${escapeHtml(settings.bedtimeStart)} 〜 ${escapeHtml(settings.bedtimeEnd)}</p>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <button type="button" id="tf-bt-sleep" style="padding:10px 14px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">就寝する</button>
+          <div style="display:flex;gap:8px;">
+            <select id="tf-bt-ext-min" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:#27272a;color:#fff;font-size:12px;cursor:pointer;">
+              <option value="10">10分</option>
+              <option value="15" selected>15分</option>
+              <option value="30">30分</option>
+              <option value="60">60分</option>
+            </select>
+            <button type="button" id="tf-bt-extend" style="flex:1.4;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">延長する</button>
+          </div>
+          <button type="button" id="tf-bt-stayup" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:transparent;color:#d4d4d8;font-size:12px;cursor:pointer;">夜更かし（今日は表示しない）</button>
+        </div>
+      </div>
+    `;
+    ov.querySelector('#tf-bt-sleep').addEventListener('click', () => {
+      const v = document.querySelector('video.html5-main-video');
+      if (v) v.pause();
+      chrome.runtime.sendMessage({ action: 'CLOSE_CURRENT_TAB' }, () => { void chrome.runtime.lastError; });
+      ov.remove();
+    });
+    ov.querySelector('#tf-bt-extend').addEventListener('click', () => {
+      const mins = Math.max(1, Number(ov.querySelector('#tf-bt-ext-min').value) || 15);
+      uiSettings.bedtimeSnoozeUntil = Date.now() + mins * 60 * 1000;
+      saveUiSettings();
+      ov.remove();
+      const v = document.querySelector('video.html5-main-video');
+      if (v) v.play().catch(() => {});
+      showYtToast(`就寝時間を ${mins} 分延長しました`);
+    });
+    ov.querySelector('#tf-bt-stayup').addEventListener('click', () => {
+      uiSettings.bedtimeStayUpKey = sessionKey;
+      saveUiSettings();
+      ov.remove();
+      const v = document.querySelector('video.html5-main-video');
+      if (v) v.play().catch(() => {});
+    });
+    document.body.appendChild(ov);
+  }
+
+  function showBreakOverlay() {
+    if (document.getElementById('tf-break-overlay')) return;
+    const video = document.querySelector('video.html5-main-video');
+    if (video && !video.paused) video.pause();
+    const ov = document.createElement('div');
+    ov.id = 'tf-break-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483639;background:rgba(10,10,14,0.88);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;color:#fff;font-family:"YouTube Sans",Roboto,Arial,sans-serif;padding:20px;';
+    ov.innerHTML = `
+      <div style="max-width:400px;width:100%;background:#18181b;border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:24px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.75);">
+        <div style="font-size:32px;margin-bottom:8px;">☕</div>
+        <h2 style="font-size:20px;font-weight:700;margin:0 0 6px;">休憩時間です</h2>
+        <p style="font-size:12px;color:#a1a1aa;margin:0 0 18px;">${Math.max(5, Number(settings.breakMinutes) || 60)} 分間動画を再生しました</p>
+        <div style="display:flex;gap:10px;">
+          <button type="button" id="tf-brk-rest" style="flex:1;padding:10px 12px;border-radius:10px;border:none;background:#059669;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">休憩する</button>
+          <button type="button" id="tf-brk-cont" style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">そのまま再生する</button>
+        </div>
+      </div>
+    `;
+    ov.querySelector('#tf-brk-rest').addEventListener('click', () => {
+      uiSettings.breakWatchedSec = 0;
+      saveUiSettings();
+      const v = document.querySelector('video.html5-main-video');
+      if (v) v.pause();
+      ov.remove();
+    });
+    ov.querySelector('#tf-brk-cont').addEventListener('click', () => {
+      uiSettings.breakWatchedSec = 0;
+      saveUiSettings();
+      ov.remove();
+      const v = document.querySelector('video.html5-main-video');
+      if (v) v.play().catch(() => {});
+    });
+    document.body.appendChild(ov);
+  }
+
+  function checkBedtimeAndBreak() {
+    if (window.location.pathname !== '/watch') return;
+    const video = document.querySelector('video.html5-main-video');
+    if (settings.bedtimeEnabled) {
+      const sk = getBedtimeSessionKey(new Date(), settings.bedtimeStart, settings.bedtimeEnd);
+      if (sk && Date.now() >= (uiSettings.bedtimeSnoozeUntil || 0) && uiSettings.bedtimeStayUpKey !== sk) {
+        showBedtimeOverlay(sk);
+        return;
+      }
+    }
+    if (settings.breakEnabled && video && !video.paused && !video.ended && !document.getElementById('tf-break-overlay')) {
+      uiSettings.breakWatchedSec = (Number(uiSettings.breakWatchedSec) || 0) + 2;
+      breakSaveCounter++;
+      if (breakSaveCounter >= 5) {
+        breakSaveCounter = 0;
+        saveUiSettings();
+      }
+      const limitSec = Math.max(5, Number(settings.breakMinutes) || 60) * 60;
+      if (uiSettings.breakWatchedSec >= limitSec) {
+        showBreakOverlay();
+      }
+    }
+  }
+
   setInterval(() => {
+    injectStyles();
+    injectThumbQuickSaveButtons();
+    ensureChannelPageFolderButton();
+    applyChannelPageFilters();
     if (window.location.pathname === '/watch') {
       onVideoTick();
       collectTimestamps();
       renderSponsorBar();
+      checkBedtimeAndBreak();
       if (commentOverlayOpen) renderCommentOverlayContent();
     }
   }, 2000);

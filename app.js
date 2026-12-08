@@ -933,7 +933,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let isLoadingChipFeed = false;
   let isInitialSyncing = false;
   const YT_TOOLS_SETTINGS_KEY = 'tubeFolio_yt_tools_settings';
-  let ytToolsSettings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true, closeChapterOnSelect: false };
+  let ytToolsSettings = { adFastForward: true, sponsorBlock: true, autoSubtitle: true, closeChapterOnSelect: false, pipEnabled: true, pipPosition: 'bottom-right', endScreenEnabled: true, endScreenBeforeSec: 0, ytThumbQuickSave: true, bedtimeEnabled: false, bedtimeStart: '23:30', bedtimeEnd: '06:00', breakEnabled: false, breakMinutes: 60 };
   try {
     const rawYtTools = localStorage.getItem(YT_TOOLS_SETTINGS_KEY);
     if (rawYtTools) {
@@ -942,7 +942,17 @@ document.addEventListener('DOMContentLoaded', () => {
         adFastForward: parsedYt.adFastForward !== false,
         sponsorBlock: parsedYt.sponsorBlock !== false,
         autoSubtitle: parsedYt.autoSubtitle !== false,
-        closeChapterOnSelect: !!parsedYt.closeChapterOnSelect
+        closeChapterOnSelect: !!parsedYt.closeChapterOnSelect,
+        pipEnabled: parsedYt.pipEnabled !== false,
+        pipPosition: ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'manual'].includes(parsedYt.pipPosition) ? parsedYt.pipPosition : 'bottom-right',
+        endScreenEnabled: parsedYt.endScreenEnabled !== false,
+        endScreenBeforeSec: Math.max(0, Number(parsedYt.endScreenBeforeSec) || 0),
+        ytThumbQuickSave: parsedYt.ytThumbQuickSave !== false,
+        bedtimeEnabled: !!parsedYt.bedtimeEnabled,
+        bedtimeStart: typeof parsedYt.bedtimeStart === 'string' && /^\d{2}:\d{2}$/.test(parsedYt.bedtimeStart) ? parsedYt.bedtimeStart : '23:30',
+        bedtimeEnd: typeof parsedYt.bedtimeEnd === 'string' && /^\d{2}:\d{2}$/.test(parsedYt.bedtimeEnd) ? parsedYt.bedtimeEnd : '06:00',
+        breakEnabled: !!parsedYt.breakEnabled,
+        breakMinutes: Math.max(5, Number(parsedYt.breakMinutes) || 60)
       };
     }
   } catch (_) {}
@@ -958,10 +968,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const sbEl = document.getElementById('settingsYtSponsorBlockToggle');
     const subEl = document.getElementById('settingsYtAutoSubtitleToggle');
     const closeChapEl = document.getElementById('settingsYtCloseChapterOnSelectToggle');
+    const pipEl = document.getElementById('settingsYtPipEnabledToggle');
+    const pipPosEl = document.getElementById('settingsYtPipPositionSelect');
+    const endEl = document.getElementById('settingsYtEndScreenEnabledToggle');
+    const endSecEl = document.getElementById('settingsYtEndScreenBeforeSecSelect');
+    const thumbQsEl = document.getElementById('settingsYtThumbQuickSaveToggle');
+    const bedEnEl = document.getElementById('settingsYtBedtimeEnabledToggle');
+    const bedStartEl = document.getElementById('settingsYtBedtimeStartInput');
+    const bedEndEl = document.getElementById('settingsYtBedtimeEndInput');
+    const brkEnEl = document.getElementById('settingsYtBreakEnabledToggle');
+    const brkMinEl = document.getElementById('settingsYtBreakMinutesSelect');
     if (adEl) adEl.checked = ytToolsSettings.adFastForward !== false;
     if (sbEl) sbEl.checked = ytToolsSettings.sponsorBlock !== false;
     if (subEl) subEl.checked = ytToolsSettings.autoSubtitle !== false;
     if (closeChapEl) closeChapEl.checked = !!ytToolsSettings.closeChapterOnSelect;
+    if (pipEl) pipEl.checked = ytToolsSettings.pipEnabled !== false;
+    if (pipPosEl) pipPosEl.value = ytToolsSettings.pipPosition || 'bottom-right';
+    if (endEl) endEl.checked = ytToolsSettings.endScreenEnabled !== false;
+    if (endSecEl) endSecEl.value = String(Math.max(0, Number(ytToolsSettings.endScreenBeforeSec) || 0));
+    if (thumbQsEl) thumbQsEl.checked = ytToolsSettings.ytThumbQuickSave !== false;
+    if (bedEnEl) bedEnEl.checked = !!ytToolsSettings.bedtimeEnabled;
+    if (bedStartEl) bedStartEl.value = ytToolsSettings.bedtimeStart || '23:30';
+    if (bedEndEl) bedEndEl.value = ytToolsSettings.bedtimeEnd || '06:00';
+    if (brkEnEl) brkEnEl.checked = !!ytToolsSettings.breakEnabled;
+    if (brkMinEl) brkMinEl.value = String(ytToolsSettings.breakMinutes || 60);
   }
   if (isExtensionEnv && chrome.storage && chrome.storage.local) {
     chrome.storage.local.set({ tubeFolio_yt_tools_settings: ytToolsSettings }).catch(() => {});
@@ -970,7 +1000,12 @@ document.addEventListener('DOMContentLoaded', () => {
     ['settingsYtAdFastForwardToggle', 'adFastForward'],
     ['settingsYtSponsorBlockToggle', 'sponsorBlock'],
     ['settingsYtAutoSubtitleToggle', 'autoSubtitle'],
-    ['settingsYtCloseChapterOnSelectToggle', 'closeChapterOnSelect']
+    ['settingsYtCloseChapterOnSelectToggle', 'closeChapterOnSelect'],
+    ['settingsYtPipEnabledToggle', 'pipEnabled'],
+    ['settingsYtEndScreenEnabledToggle', 'endScreenEnabled'],
+    ['settingsYtThumbQuickSaveToggle', 'ytThumbQuickSave'],
+    ['settingsYtBedtimeEnabledToggle', 'bedtimeEnabled'],
+    ['settingsYtBreakEnabledToggle', 'breakEnabled']
   ].forEach(([elId, key]) => {
     const el = document.getElementById(elId);
     if (el) {
@@ -980,16 +1015,242 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   });
+  const settingsYtPipPositionSelect = document.getElementById('settingsYtPipPositionSelect');
+  if (settingsYtPipPositionSelect) {
+    settingsYtPipPositionSelect.addEventListener('change', (e) => {
+      ytToolsSettings.pipPosition = e.target.value || 'bottom-right';
+      saveYtToolsSettings();
+    });
+  }
+  const settingsYtEndScreenBeforeSecSelect = document.getElementById('settingsYtEndScreenBeforeSecSelect');
+  if (settingsYtEndScreenBeforeSecSelect) {
+    settingsYtEndScreenBeforeSecSelect.addEventListener('change', (e) => {
+      ytToolsSettings.endScreenBeforeSec = Math.max(0, Number(e.target.value) || 0);
+      saveYtToolsSettings();
+    });
+  }
+  const settingsYtBedtimeStartInput = document.getElementById('settingsYtBedtimeStartInput');
+  if (settingsYtBedtimeStartInput) {
+    settingsYtBedtimeStartInput.addEventListener('change', (e) => {
+      if (e.target.value) { ytToolsSettings.bedtimeStart = e.target.value; saveYtToolsSettings(); }
+    });
+  }
+  const settingsYtBedtimeEndInput = document.getElementById('settingsYtBedtimeEndInput');
+  if (settingsYtBedtimeEndInput) {
+    settingsYtBedtimeEndInput.addEventListener('change', (e) => {
+      if (e.target.value) { ytToolsSettings.bedtimeEnd = e.target.value; saveYtToolsSettings(); }
+    });
+  }
+  const settingsYtBreakMinutesSelect = document.getElementById('settingsYtBreakMinutesSelect');
+  if (settingsYtBreakMinutesSelect) {
+    settingsYtBreakMinutesSelect.addEventListener('change', (e) => {
+      ytToolsSettings.breakMinutes = Math.max(5, Number(e.target.value) || 60);
+      saveYtToolsSettings();
+    });
+  }
   renderYtToolsSettingsUI();
 
   let currentSort = (sortSelect && sortSelect.value) || 'recommended';
   let currentSearchQuery = '';
-  const WATCHED_IDS_KEY = 'tubeFolio_watched_ids';
+  function parsePreviewUiScale(val, fallback = 70) {
+    if (val === null || val === undefined || val === '') return fallback;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    const clamped = Math.min(120, Math.max(0.01, n));
+    return clamped < 1 ? Number(clamped.toFixed(2)) : Math.round(clamped);
+  }
+
+  let videoProgressMap = {};
+  let thumbPreviewEnabled = localStorage.getItem('tubeFolio_thumb_preview_enabled') !== '0';
+  let thumbPreviewUiScale = parsePreviewUiScale(localStorage.getItem('tubeFolio_thumb_preview_ui_scale'), 70);
+
+  function getVideoWatchedPercent(v) {
+    if (!v) return 0;
+    return Math.min(100, Math.max(0, Number(v.watchedPercent) || 0, Number(videoProgressMap[v.id]) || 0));
+  }
+
+  function saveThumbPreviewSettings() {
+    try {
+      localStorage.setItem('tubeFolio_thumb_preview_enabled', thumbPreviewEnabled ? '1' : '0');
+      localStorage.setItem('tubeFolio_thumb_preview_ui_scale', String(thumbPreviewUiScale));
+    } catch (_) {}
+  }
+
+  function renderThumbPreviewSettingsUI() {
+    const toggleEl = document.getElementById('settingsThumbPreviewToggle');
+    const rangeEl = document.getElementById('settingsThumbPreviewUiScale');
+    const labelEl = document.getElementById('settingsThumbPreviewUiScaleLabel');
+    if (toggleEl) toggleEl.checked = !!thumbPreviewEnabled;
+    if (rangeEl) rangeEl.value = String(thumbPreviewUiScale);
+    if (labelEl) labelEl.textContent = `${thumbPreviewUiScale}%`;
+  }
+  renderThumbPreviewSettingsUI();
+
+  const settingsThumbPreviewToggleEl = document.getElementById('settingsThumbPreviewToggle');
+  if (settingsThumbPreviewToggleEl) {
+    settingsThumbPreviewToggleEl.addEventListener('change', () => {
+      thumbPreviewEnabled = !!settingsThumbPreviewToggleEl.checked;
+      saveThumbPreviewSettings();
+      if (!thumbPreviewEnabled) stopThumbPreview();
+    });
+  }
+  const settingsThumbPreviewUiScaleEl = document.getElementById('settingsThumbPreviewUiScale');
+  if (settingsThumbPreviewUiScaleEl) {
+    settingsThumbPreviewUiScaleEl.addEventListener('input', () => {
+      thumbPreviewUiScale = parsePreviewUiScale(settingsThumbPreviewUiScaleEl.value, 70);
+      saveThumbPreviewSettings();
+      renderThumbPreviewSettingsUI();
+      if (activePreviewWrap) {
+        const layer = activePreviewWrap.querySelector('.tf-thumb-preview-layer');
+        if (layer) applyPreviewIframeScale(layer);
+      }
+    });
+  }
+  document.querySelectorAll('[data-preview-scale-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      thumbPreviewUiScale = parsePreviewUiScale(btn.getAttribute('data-preview-scale-preset'), 70);
+      saveThumbPreviewSettings();
+      renderThumbPreviewSettingsUI();
+      if (activePreviewWrap) {
+        const layer = activePreviewWrap.querySelector('.tf-thumb-preview-layer');
+        if (layer) applyPreviewIframeScale(layer);
+      }
+    });
+  });
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    try {
+      chrome.storage.local.get(['tubeFolio_video_progress_map'], (res) => {
+        if (res && res.tubeFolio_video_progress_map && typeof res.tubeFolio_video_progress_map === 'object') {
+          videoProgressMap = res.tubeFolio_video_progress_map;
+        }
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.tubeFolio_video_progress_map && changes.tubeFolio_video_progress_map.newValue) {
+          videoProgressMap = changes.tubeFolio_video_progress_map.newValue;
+        }
+      });
+    } catch (_) {}
+  }
+
+  let activePreviewWrap = null;
+  let activePreviewTimer = null;
+
+  function stopThumbPreview() {
+    if (activePreviewTimer) {
+      clearTimeout(activePreviewTimer);
+      activePreviewTimer = null;
+    }
+    if (activePreviewWrap) {
+      const layer = activePreviewWrap.querySelector('.tf-thumb-preview-layer');
+      if (layer) layer.remove();
+      activePreviewWrap = null;
+    }
+  }
+
+  function buildThumbPreviewEmbedUrl(videoId) {
+    return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0&playsinline=1&origin=${encodeURIComponent('https://tubefolio.app')}`;
+  }
+
+  function applyPreviewIframeScale(layer) {
+    if (!layer) return;
+    const iframe = layer.querySelector('iframe');
+    if (iframe) {
+      // iframe.src を再設定すると再生がリセットされるため、CSS transform のみ更新する
+      const s = Math.max(0.2, thumbPreviewUiScale / 100);
+      iframe.style.width = `${(100 / s).toFixed(3)}%`;
+      iframe.style.height = `${(100 / s).toFixed(3)}%`;
+      iframe.style.transform = `scale(${s})`;
+      iframe.style.transformOrigin = 'top left';
+    }
+    const lbl = layer.querySelector('[data-preview-scale-label]');
+    if (lbl) lbl.textContent = `${thumbPreviewUiScale}%`;
+  }
+
+  function startThumbPreview(thumbWrap, videoId) {
+    if (!thumbPreviewEnabled || !thumbWrap || !videoId) return;
+    if (activePreviewWrap === thumbWrap && thumbWrap.querySelector('.tf-thumb-preview-layer')) return;
+    stopThumbPreview();
+    activePreviewWrap = thumbWrap;
+
+    const layer = document.createElement('div');
+    layer.className = 'tf-thumb-preview-layer';
+    layer.dataset.videoId = videoId;
+    layer.style.cssText = 'position:absolute;inset:0;z-index:15;overflow:hidden;background:#000;border-radius:inherit;cursor:pointer;';
+
+    const iframe = document.createElement('iframe');
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
+    iframe.allowFullscreen = false;
+    iframe.style.cssText = 'border:0;display:block;pointer-events:none;';
+    iframe.src = buildThumbPreviewEmbedUrl(videoId);
+    layer.appendChild(iframe);
+
+    const ctrl = document.createElement('div');
+    ctrl.style.cssText = 'position:absolute;top:6px;right:6px;z-index:30;pointer-events:auto;display:inline-flex;align-items:center;gap:2px;padding:2px 4px;border-radius:9999px;background:rgba(0,0,0,0.72);backdrop-filter:blur(4px);color:#fff;font-size:10px;font-family:monospace;';
+    ctrl.innerHTML = `
+      <button type="button" data-preview-zoom="-5" title="UIを縮小" style="width:18px;height:18px;border:none;background:transparent;color:#fff;cursor:pointer;font-weight:700;line-height:1;">−</button>
+      <span data-preview-scale-label style="min-width:30px;text-align:center;">${thumbPreviewUiScale}%</span>
+      <button type="button" data-preview-zoom="5" title="UIを拡大" style="width:18px;height:18px;border:none;background:transparent;color:#fff;cursor:pointer;font-weight:700;line-height:1;">＋</button>
+    `;
+    ctrl.addEventListener('mousedown', (ev) => { ev.stopPropagation(); });
+    ctrl.addEventListener('auxclick', (ev) => { ev.stopPropagation(); });
+    ctrl.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const btn = ev.target.closest('[data-preview-zoom]');
+      if (!btn) return;
+      const delta = Number(btn.getAttribute('data-preview-zoom')) || 0;
+      const nextRaw = thumbPreviewUiScale <= 0.01 && delta > 0 ? delta : thumbPreviewUiScale + delta;
+      thumbPreviewUiScale = parsePreviewUiScale(nextRaw, 70);
+      saveThumbPreviewSettings();
+      renderThumbPreviewSettingsUI();
+      applyPreviewIframeScale(layer);
+    });
+    layer.appendChild(ctrl);
+
+    applyPreviewIframeScale(layer);
+    thumbWrap.appendChild(layer);
+  }
+
+  function bindThumbPreviewEvents(thumbWrap, videoId) {
+    if (!thumbWrap || !videoId) return;
+    thumbWrap.addEventListener('mouseenter', () => {
+      if (!thumbPreviewEnabled) return;
+      if (activePreviewTimer) clearTimeout(activePreviewTimer);
+      activePreviewTimer = setTimeout(() => startThumbPreview(thumbWrap, videoId), 500);
+    });
+    thumbWrap.addEventListener('mouseleave', () => {
+      if (activePreviewTimer) {
+        clearTimeout(activePreviewTimer);
+        activePreviewTimer = null;
+      }
+      if (activePreviewWrap === thumbWrap) stopThumbPreview();
+    });
+  }
+
+  const WATCHED_IDS_KEY = 'tubeFolio_watched_90_ids';
   let watchedVideoIds = new Set();
   try {
     const savedWatched = JSON.parse(localStorage.getItem(WATCHED_IDS_KEY) || '[]');
     if (Array.isArray(savedWatched)) watchedVideoIds = new Set(savedWatched.filter(Boolean));
   } catch (_) {}
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    try {
+      chrome.storage.local.get(['tubeFolio_watched_90_ids'], (res) => {
+        if (res && Array.isArray(res.tubeFolio_watched_90_ids)) {
+          res.tubeFolio_watched_90_ids.forEach(id => { if (id) watchedVideoIds.add(id); });
+          if (hideWatchedVideos && typeof renderVideos === 'function') renderVideos();
+        }
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.tubeFolio_watched_90_ids && Array.isArray(changes.tubeFolio_watched_90_ids.newValue)) {
+          changes.tubeFolio_watched_90_ids.newValue.forEach(id => { if (id) watchedVideoIds.add(id); });
+          if (hideWatchedVideos && typeof renderVideos === 'function') renderVideos();
+        }
+      });
+    } catch (_) {}
+  }
   function markVideoWatched(videoId) {
     if (!videoId) return;
     watchedVideoIds.add(videoId);
@@ -1505,9 +1766,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const chName = String(v.channel || '').trim();
     const chNameLower = chName.toLowerCase();
     let resolvedChId = chId;
-    if (!resolvedChId && chNameLower && Array.isArray(subscribedChannels) && subscribedChannels.length > 0) {
-      const found = subscribedChannels.find(c => String(c.title || '').trim().toLowerCase() === chNameLower);
-      if (found && found.id) resolvedChId = found.id;
+    if (!resolvedChId && chNameLower) {
+      const normName = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const targetNorm = normName(chName);
+      if (Array.isArray(subscribedChannels) && subscribedChannels.length > 0) {
+        const found = subscribedChannels.find(c => normName(c.title) === targetNorm);
+        if (found && found.id) resolvedChId = found.id;
+      }
+      if (!resolvedChId && typeof resolvedChannelInfoMap !== 'undefined') {
+        resolvedChannelInfoMap.forEach((info, cid) => {
+          if (!resolvedChId && info && normName(info.title) === targetNorm) resolvedChId = cid;
+        });
+      }
     }
     for (const f of folders) {
       if (!f || !Array.isArray(f.channelIds)) continue;
@@ -1524,13 +1794,34 @@ document.addEventListener('DOMContentLoaded', () => {
   // チャンネルが登録済みか判定（未取得時は null を返す）
   function isChannelSubscribed(v) {
     if (v && v.fromSubscriptions) return true;
-    if (!v || !Array.isArray(subscribedChannels) || subscribedChannels.length === 0) return null;
-    const chId = (v.channelId || '').trim();
-    const chNameLower = String(v.channel || '').trim().toLowerCase();
+    if (!v) return null;
+    if (getFoldersForVideo(v).length > 0) return true;
+    if (!Array.isArray(subscribedChannels) || subscribedChannels.length === 0) return null;
+    const hasRealSubIds = subscribedChannels.some(c => c && c.id && String(c.id).startsWith('UC'));
+    if (!hasRealSubIds) return null;
+    let chId = (v.channelId || '').trim();
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const chNameLower = norm(v.channel);
+    if (!chId && chNameLower && typeof resolvedChannelInfoMap !== 'undefined') {
+      resolvedChannelInfoMap.forEach((info, cid) => {
+        if (!chId && info && norm(info.title) === chNameLower) chId = cid;
+      });
+    }
     if (!chId && !chNameLower) return null;
     return subscribedChannels.some(c =>
-      (chId && c.id === chId) || (chNameLower && String(c.title || '').trim().toLowerCase() === chNameLower)
+      (chId && c.id === chId) || (chNameLower && norm(c.title) === chNameLower)
     );
+  }
+
+  // サムネイル左上に所属フォルダ名バッジを描画
+  function renderThumbFolderBadgesHtml(v) {
+    const matched = getFoldersForVideo(v);
+    if (matched.length === 0) return '';
+    const visible = matched.slice(0, 2);
+    const rest = matched.length - visible.length;
+    const pills = visible.map(f => `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-xs border border-white/15 text-[10px] font-medium text-white leading-none max-w-[110px] shadow-xs"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background-color:${escapeHtml(f.color || '#3B82F6')}"></span><span class="truncate">${escapeHtml(f.name)}</span></span>`).join('');
+    const more = rest > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-medium text-white leading-none">+${rest}</span>` : '';
+    return `<div class="absolute top-2 left-2 z-10 flex flex-wrap items-center gap-1 pointer-events-none max-w-[calc(100%-16px)]">${pills}${more}</div>`;
   }
 
   // チャンネル名・投稿時間の後ろにフォルダ名バッジを描画
@@ -1542,6 +1833,77 @@ document.addEventListener('DOMContentLoaded', () => {
     const pills = visible.map(f => `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-stone-300/70 dark:border-stone-700/80 text-[10px] text-lenval-muted dark:text-stone-400 leading-none max-w-[100px]"><span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background-color:${escapeHtml(f.color || '#78716C')}"></span><span class="truncate">${escapeHtml(f.name)}</span></span>`).join('');
     const more = rest > 0 ? `<span class="px-1 py-0.5 rounded border border-stone-300/70 dark:border-stone-700/80 text-[10px] text-lenval-muted dark:text-stone-400 leading-none">+${rest}</span>` : '';
     return `<span class="inline-flex flex-wrap items-center gap-1 ml-1.5 align-middle">${pills}${more}</span>`;
+  }
+
+  function openUrlInTab(url, active = true) {
+    if (!url) return;
+    if (isExtensionEnv && chrome.tabs && chrome.tabs.create) {
+      chrome.tabs.create({ url, active }, () => { void chrome.runtime.lastError; });
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  function openYouTubeChannel(video, active = true) {
+    if (!video) return;
+    if (video.channelUrl) {
+      openUrlInTab(video.channelUrl, active);
+      return;
+    }
+    let chId = (video.channelId || '').trim();
+    const chName = (video.channel || '').trim();
+    if (!chId.startsWith('UC') && chName && Array.isArray(subscribedChannels)) {
+      const found = subscribedChannels.find(c => c && c.title === chName && c.id && String(c.id).startsWith('UC'));
+      if (found) chId = String(found.id);
+    }
+    if (chId.startsWith('UC')) {
+      openUrlInTab(`https://www.youtube.com/channel/${encodeURIComponent(chId)}`, active);
+      return;
+    }
+    const fallbackUrl = (chName && chName !== 'YouTube')
+      ? `https://www.youtube.com/results?search_query=${encodeURIComponent(chName)}&sp=EgIQAg%253D%253D`
+      : '';
+    if (video.id && isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'RESOLVE_VIDEO_CHANNEL_URL', videoId: video.id }, (res) => {
+        const resolvedUrl = (res && res.success && res.url) ? res.url : fallbackUrl;
+        if (res && res.success && res.url) video.channelUrl = res.url;
+        openUrlInTab(resolvedUrl, active);
+      });
+      return;
+    }
+    openUrlInTab(fallbackUrl, active);
+  }
+
+  function openVideoInNewTab(video, active = false) {
+    if (!video || !video.id) return;
+    stopThumbPreview();
+    const isShort = !!video.isShort || /^(?:ショート|SHORTS?)$/i.test((video.duration || '').trim());
+    const url = isShort
+      ? `https://www.youtube.com/shorts/${encodeURIComponent(video.id)}`
+      : `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`;
+    openUrlInTab(url, active);
+  }
+
+  function bindMiddleClickOpen(el, v, isShort = false) {
+    if (!el || !v) return;
+    el.addEventListener('mousedown', (e) => {
+      if (e.button === 1 && !e.target.closest('[data-action]:not([data-action="open-channel"])') && !e.target.closest('[data-preview-zoom]')) {
+        e.preventDefault();
+      }
+    });
+    el.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      if (e.target.closest('[data-action="open-channel"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        openYouTubeChannel(v, false);
+        return;
+      }
+      if (e.target.closest('[data-action]') || e.target.closest('[data-preview-zoom]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openVideoInNewTab(isShort ? { ...v, isShort: true } : v, false);
+    });
   }
 
   function createYouTubeVideoCard(v, index) {
@@ -1571,6 +1933,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const subLineClass = subStatus === true ? 'yt-thumb-sub' : (subStatus === false ? 'yt-thumb-unsub' : '');
     const isQuickSaved = quickSavedVideoIds.has(v.id);
     const quickSaveTitle = `${quickSavePlaylistTitle || '後で見る'}に保存`;
+    const watchedPct = getVideoWatchedPercent(v);
+    const seekBarHtml = watchedPct > 0
+      ? `<div class="absolute bottom-0 left-0 right-0 h-[3.5px] bg-white/30 z-20 pointer-events-none"><div class="h-full bg-red-600" style="width:${watchedPct}%"></div></div>`
+      : '';
 
     card.innerHTML = `
       <div class="yt-thumb-wrap ${subLineClass} relative aspect-video w-full">
@@ -1579,10 +1945,11 @@ document.addEventListener('DOMContentLoaded', () => {
              data-fallback="${FALLBACK_THUMB}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
-        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
+        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-30 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
           <i data-lucide="${isQuickSaved ? 'check' : 'clock'}" class="w-3.5 h-3.5"></i>
         </button>
         ${durBadge}
+        ${seekBarHtml}
         <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <div class="w-11 h-11 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
             <i data-lucide="play" class="w-5 h-5 fill-current ml-0.5"></i>
@@ -1596,7 +1963,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ${escapeHtml(v.title)}
           </h3>
           <p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] mt-1 truncate">
-            ${escapeHtml(channelName)}${!metaLine ? renderVideoFolderBadgesHtml(v) : ''}
+            <span data-action="open-channel" class="hover:underline hover:text-lenval-dark dark:hover:text-white cursor-pointer" title="YouTubeチャンネルを開く">${escapeHtml(channelName)}</span>${!metaLine ? renderVideoFolderBadgesHtml(v) : ''}
           </p>
           ${metaLine ? `<p class="yt-meta-sub text-[12px] text-lenval-muted dark:text-[#AAAAAA] flex items-center flex-wrap gap-y-0.5"><span>${escapeHtml(metaLine)}</span>${renderVideoFolderBadgesHtml(v)}</p>` : ''}
         </div>
@@ -1606,7 +1973,15 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
     `;
 
+    bindThumbPreviewEvents(card.querySelector('.yt-thumb-wrap'), v.id);
+    bindMiddleClickOpen(card, v, false);
+
     card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="open-channel"]')) {
+        e.stopPropagation();
+        openYouTubeChannel(v);
+        return;
+      }
       if (e.target.closest('[data-action]')) return;
       playVideo(v);
     });
@@ -1631,16 +2006,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const subLineClass = subStatus === true ? 'yt-thumb-sub' : (subStatus === false ? 'yt-thumb-unsub' : '');
     const isQuickSaved = quickSavedVideoIds.has(v.id);
     const quickSaveTitle = `${quickSavePlaylistTitle || '後で見る'}に保存`;
+    const watchedPct = getVideoWatchedPercent(v);
+    const seekBarHtml = watchedPct > 0
+      ? `<div class="absolute bottom-0 left-0 right-0 h-[3.5px] bg-white/30 z-20 pointer-events-none"><div class="h-full bg-red-600" style="width:${watchedPct}%"></div></div>`
+      : '';
 
     card.innerHTML = `
-      <div class="${subLineClass} relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
+      <div class="tf-short-thumb-wrap ${subLineClass} relative aspect-[9/16] rounded-xl overflow-hidden bg-stone-900 shadow-sm group-hover:shadow-lg transition-all duration-300">
         <img src="${primaryThumb}"
              data-fallback="${fallbackHq}"
              alt="${escapeHtml(v.title)}"
              class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300">
-        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
+        <button type="button" data-action="quick-save-playlist" data-video-id="${escapeHtml(v.id)}" class="absolute bottom-2 left-2 z-30 w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${isQuickSaved ? 'bg-blue-600 text-white opacity-100 shadow-md' : 'bg-black/75 hover:bg-black/90 text-white opacity-80 group-hover:opacity-100'}" title="${escapeHtml(quickSaveTitle)}">
           <i data-lucide="${isQuickSaved ? 'check' : 'clock'}" class="w-3.5 h-3.5"></i>
         </button>
+        ${seekBarHtml}
         <div class="absolute inset-0 bg-black/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <div class="w-10 h-10 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg transform scale-90 group-hover:scale-100 transition-transform">
             <i data-lucide="play" class="w-4 h-4 fill-current ml-0.5"></i>
@@ -1659,6 +2039,9 @@ document.addEventListener('DOMContentLoaded', () => {
         </button>
       </div>
     `;
+
+    bindThumbPreviewEvents(card.querySelector('.tf-short-thumb-wrap'), v.id);
+    bindMiddleClickOpen(card, v, true);
 
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-action]')) return;
@@ -1842,14 +2225,21 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         </div>
       </td>
-      <td class="py-3 px-4 text-lenval-muted dark:text-stone-400 max-w-[180px] truncate">${escapeHtml(v.channel || 'YouTube')}</td>
+      <td class="py-3 px-4 text-lenval-muted dark:text-stone-400 max-w-[180px] truncate"><span data-action="open-channel" class="hover:underline hover:text-lenval-dark dark:hover:text-white cursor-pointer" title="YouTubeチャンネルを開く">${escapeHtml(v.channel || 'YouTube')}</span></td>
       <td class="py-3 px-4">
         <span class="px-2 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-[10px] whitespace-nowrap">${escapeHtml(catDisp)}</span>
       </td>
       <td class="py-3 px-4 text-center font-mono text-lenval-muted dark:text-stone-400 whitespace-nowrap">${lenCell}</td>
     `;
 
+    bindMiddleClickOpen(tr, v, false);
+
     tr.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="open-channel"]')) {
+        e.stopPropagation();
+        openYouTubeChannel(v);
+        return;
+      }
       if (e.target.closest('[data-action]')) return;
       playVideo(v);
     });
@@ -2606,7 +2996,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function playVideo(video) {
     if (!video || !video.id) return;
-    markVideoWatched(video.id);
+    stopThumbPreview();
     if (isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
       chrome.runtime.sendMessage({
         action: 'COLLECT_TAGS_FOR_VIDEO',
@@ -3389,18 +3779,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function saveFoldersToLocalStorage(list) {
     try {
-      localStorage.setItem('tubeFolio_folders', JSON.stringify(list));
-    } catch (e) {
-      // 容量超過時は PNG 本体を除いた軽量版のみ localStorage に保持する（正本は chrome.storage.local）
-      try {
-        const lite = (Array.isArray(list) ? list : []).map(f => {
-          if (!f || !f.iconImage) return f;
-          const { iconImage, ...rest } = f;
-          return rest;
-        });
-        localStorage.setItem('tubeFolio_folders', JSON.stringify(lite));
-      } catch (_) {}
-    }
+      const lite = (Array.isArray(list) ? list : []).map(f => {
+        if (!f || !f.iconImage) return f;
+        const { iconImage, ...rest } = f;
+        return rest;
+      });
+      localStorage.setItem('tubeFolio_folders', JSON.stringify(lite));
+    } catch (_) {}
   }
 
   try {
@@ -3504,14 +3889,17 @@ document.addEventListener('DOMContentLoaded', () => {
   let manageSelectedIds = new Set();
   let draggingChannelIds = [];
   let channelInsightsCache = {};
-  let channelHoverSettings = { category: 'video', count: 3 };
+  let channelHoverSettings = { category: 'video', count: 4 };
   try {
     const savedHover = JSON.parse(localStorage.getItem('tubeFolio_channel_hover_settings') || 'null');
     if (savedHover && typeof savedHover === 'object') {
       if (['video', 'short', 'live', 'featured'].includes(savedHover.category)) channelHoverSettings.category = savedHover.category;
       const cnt = Number(savedHover.count);
       if (cnt >= 1 && cnt <= 6) channelHoverSettings.count = cnt;
+      // 旧デフォルト(3件)から新デフォルト(4件)へ一度だけ移行
+      if (!savedHover.v2 && cnt === 3) channelHoverSettings.count = 4;
     }
+    channelHoverSettings.v2 = true;
   } catch (e) {}
   let isFetchingInsightsBatch = false;
   let stopInsightsBatchRequested = false;
@@ -3732,7 +4120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getSubscribedChannels(force) {
-    const useExt = isExtensionEnv && currentDataMode === 'real' && chrome.runtime && chrome.runtime.sendMessage;
+    const useExt = isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage;
     if (!useExt) return Promise.resolve(buildFallbackChannels());
     return new Promise((resolve) => {
       const done = (list) => {
@@ -3753,8 +4141,63 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const RESOLVED_CHANNELS_KEY = 'tubeFolio_resolved_channels_v1';
+  const resolvedChannelInfoMap = new Map();
+  try {
+    const rawRc = localStorage.getItem(RESOLVED_CHANNELS_KEY);
+    if (rawRc) {
+      const parsedRc = JSON.parse(rawRc);
+      if (parsedRc && typeof parsedRc === 'object') {
+        Object.entries(parsedRc).forEach(([k, v]) => {
+          if (k && v && v.title) resolvedChannelInfoMap.set(k, v);
+        });
+      }
+    }
+  } catch (_) {}
+  function saveResolvedChannelInfoMap() {
+    try {
+      const obj = {};
+      resolvedChannelInfoMap.forEach((v, k) => { obj[k] = v; });
+      localStorage.setItem(RESOLVED_CHANNELS_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+  const resolvingChannelIds = new Set();
+
+  function ensureResolveChannelNames(ids) {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage || !Array.isArray(ids)) return;
+    const targets = ids.filter(id => id && String(id).startsWith('UC') && !resolvedChannelInfoMap.has(id) && !resolvingChannelIds.has(id));
+    if (targets.length === 0) return;
+    targets.slice(0, 15).forEach((chId) => {
+      resolvingChannelIds.add(chId);
+      chrome.runtime.sendMessage({ action: 'RESOLVE_YT_CHANNEL_NAME', handleOrUrl: `/channel/${chId}` }, (res) => {
+        resolvingChannelIds.delete(chId);
+        if (res && res.success && res.name) {
+          resolvedChannelInfoMap.set(chId, { id: chId, title: res.name, avatar: res.avatar || '' });
+          saveResolvedChannelInfoMap();
+          if (isFolderPageActive) {
+            if (folderPageMode === 'manage') renderFolderManagePage();
+            else {
+              const f = selectedFolderId ? getFolder(selectedFolderId) : null;
+              if (f) renderFolderChips(f);
+            }
+          }
+        }
+      });
+    });
+  }
+
   function findChannelInfo(channelId) {
-    return subscribedChannels.find(c => c.id === channelId) || null;
+    const sub = subscribedChannels.find(c => c.id === channelId);
+    if (sub) return sub;
+    if (resolvedChannelInfoMap.has(channelId)) return resolvedChannelInfoMap.get(channelId);
+    const pool = [...(Array.isArray(folderVideos) ? folderVideos : []), ...(Array.isArray(currentRealVideos) ? currentRealVideos : []), ...(Array.isArray(customVideos) ? customVideos : [])];
+    const hit = pool.find(v => v && v.channelId === channelId && v.channel && v.channel !== channelId && v.channel !== 'YouTube');
+    if (hit) {
+      const info = { id: channelId, title: hit.channel, avatar: hit.channelAvatar || '' };
+      resolvedChannelInfoMap.set(channelId, info);
+      return info;
+    }
+    return null;
   }
 
   function folderChannelAvatarHtml(ch, size) {
@@ -3902,6 +4345,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ---- 描画 ----
+  const SVG_GRIP_VERTICAL = '<svg class="w-3.5 h-3.5 text-lenval-muted cursor-grab flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>';
+  const SVG_TREE_GRIP = '<svg class="folder-drag-handle w-3.5 h-3.5 text-stone-400 dark:text-stone-500 opacity-30 group-hover:opacity-100 hover:text-black dark:hover:text-white cursor-grab flex-shrink-0 transition-opacity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>';
+  const SVG_EXTERNAL_LINK = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
+  const SVG_BELL = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+  const SVG_BELL_RING = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M4 2C2.8 3.7 2 5.7 2 8"/><path d="M22 8c0-2.3-.8-4.3-2-6"/></svg>';
+  const SVG_CHEVRON_RIGHT = '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+  const SVG_CHEVRON_DOWN = '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  const SVG_MORE_VERTICAL = '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>';
+
   function renderFolderTree(parentId, depth) {
     const list = folders.filter(f => (f.parentId || null) === parentId);
     return list.map((f, idx) => {
@@ -3910,18 +4362,26 @@ document.addEventListener('DOMContentLoaded', () => {
       const hasChildren = folders.some(c => c.parentId === f.id);
       const isCollapsed = collapsedFolderIds.has(f.id);
       const toggleBtn = hasChildren
-        ? `<button type="button" data-folder-toggle="${escapeHtml(f.id)}" class="w-4 h-4 rounded hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center flex-shrink-0 cursor-pointer text-stone-400 hover:text-black dark:hover:text-white" title="${isCollapsed ? '開く' : '閉じる'}"><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3 h-3"></i></button>`
+        ? `<button type="button" data-folder-toggle="${escapeHtml(f.id)}" class="w-4 h-4 rounded hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center flex-shrink-0 cursor-pointer text-stone-400 hover:text-black dark:hover:text-white" title="${isCollapsed ? '開く' : '閉じる'}">${isCollapsed ? SVG_CHEVRON_RIGHT : SVG_CHEVRON_DOWN}</button>`
         : '<span class="w-4 h-4 flex-shrink-0"></span>';
       return `
         <div class="folder-row group flex items-center gap-1 pr-1.5 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer select-none transition-colors${sel}" style="padding-left:${4 + depth * 12}px" draggable="true" data-folder-id="${escapeHtml(f.id)}" data-folder-select="${escapeHtml(f.id)}" data-folder-drop="${escapeHtml(f.id)}">
-          <i data-lucide="grip-vertical" class="folder-drag-handle w-3.5 h-3.5 text-stone-400 dark:text-stone-500 opacity-30 group-hover:opacity-100 hover:text-black dark:hover:text-white cursor-grab flex-shrink-0 transition-opacity" title="ドラッグして並び替え・移動"></i>
+          <span title="ドラッグして並び替え・移動" class="inline-flex items-center">${SVG_TREE_GRIP}</span>
           ${toggleBtn}
           ${renderFolderIconHtml(f, 'w-5 h-5 rounded-md', 'w-3 h-3')}
           <span class="flex-1 min-w-0 truncate text-xs">${escapeHtml(f.name)}</span>
           <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${cnt}</span>
-          <button type="button" data-folder-menu="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="メニュー"><i data-lucide="more-vertical" class="w-3 h-3"></i></button>
+          <button type="button" data-folder-menu="${escapeHtml(f.id)}" class="w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center cursor-pointer" title="メニュー">${SVG_MORE_VERTICAL}</button>
         </div>${isCollapsed ? '' : renderFolderTree(f.id, depth + 1)}`;
     }).join('');
+  }
+
+  function updateFolderSidebarTree() {
+    if (!folderListContainer) return;
+    folderListContainer.innerHTML = renderFolderTree(null, 0) || '<p class="px-2 py-3 text-[11px] text-lenval-muted dark:text-stone-400">フォルダはまだありません</p>';
+    if (typeof lucide !== 'undefined' && lucide.createIcons && folderListContainer.querySelector('i[data-lucide]')) {
+      try { lucide.createIcons({ nodes: [folderListContainer] }); } catch (_) { lucide.createIcons(); }
+    }
   }
 
   function renderFolderPage() {
@@ -3969,11 +4429,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const box = document.getElementById('folderChannelChips');
     if (!box) return;
     const ids = getFolderChannelIds(folder);
+    const unresolved = [];
     box.innerHTML = ids.map(id => {
-      const ch = findChannelInfo(id) || { id, title: id.startsWith('name:') ? id.slice(5) : id, avatar: '' };
+      const found = findChannelInfo(id);
+      if (!found && String(id).startsWith('UC')) unresolved.push(id);
+      const ch = found || { id, title: id.startsWith('name:') ? id.slice(5) : (String(id).startsWith('UC') ? '読み込み中...' : id), avatar: '' };
       const active = folderChannelFilter === id;
       return `<button type="button" data-folder-chip="${escapeHtml(id)}" class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full border text-[11px] cursor-pointer ${active ? 'border-blue-500 bg-blue-500/10' : 'border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800'}">${folderChannelAvatarHtml(ch, 'w-5 h-5')}<span class="max-w-[140px] truncate">${escapeHtml(ch.title)}</span></button>`;
     }).join('');
+    if (unresolved.length > 0) ensureResolveChannelNames(unresolved);
   }
 
   function getVisibleFolderVideos() {
@@ -4375,7 +4839,24 @@ document.addEventListener('DOMContentLoaded', () => {
       const tf = getFolder(manageFolderFilter);
       filterSet = tf ? new Set(getFolderChannelIds(tf)) : new Set();
     }
-    const list = subscribedChannels.filter(ch => {
+    const baseMap = new Map();
+    subscribedChannels.forEach(ch => { if (ch && ch.id) baseMap.set(ch.id, ch); });
+    const unresolvedIds = [];
+    folders.forEach(f => {
+      (Array.isArray(f.channelIds) ? f.channelIds : []).forEach(id => {
+        if (!id || baseMap.has(id)) return;
+        const info = findChannelInfo(id);
+        if (info) {
+          baseMap.set(id, info);
+        } else {
+          if (String(id).startsWith('UC')) unresolvedIds.push(id);
+          baseMap.set(id, { id, title: id.startsWith('name:') ? id.slice(5) : id, avatar: '' });
+        }
+      });
+    });
+    if (unresolvedIds.length > 0) ensureResolveChannelNames(unresolvedIds);
+
+    const list = Array.from(baseMap.values()).filter(ch => {
       if (q && !String(ch.title || '').toLowerCase().includes(q)) return false;
       if (manageFolderFilter === 'unassigned') {
         if (assignedAny.has(ch.id)) return false;
@@ -4448,9 +4929,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const sCell = formatInsightDateCell(ins ? ins.latest?.short : undefined);
         const lCell = formatInsightDateCell(ins ? ins.latest?.live : undefined);
         return `<tr draggable="true" data-drag-channel="${escapeHtml(ch.id)}" class="hover:bg-lenval-surface/50 dark:hover:bg-stone-900/40 transition-colors">
-          <td class="py-2.5 px-3"><div class="flex items-center gap-2"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}><i data-lucide="grip-vertical" class="w-3.5 h-3.5 text-lenval-muted cursor-grab flex-shrink-0"></i></div></td>
-          <td class="py-2.5 px-3"><div class="flex items-center gap-2.5 min-w-0">${folderChannelAvatarHtml(ch, 'w-7 h-7')}<span class="font-medium truncate max-w-[260px]">${escapeHtml(ch.title)}</span>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-lenval-muted hover:text-black dark:hover:text-white flex-shrink-0"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}</div></td>
-          <td class="py-2.5 px-2 text-center"><button type="button" data-manage-notify-ch="${escapeHtml(ch.id)}" data-manage-notify-title="${escapeHtml(ch.title)}" class="w-7 h-7 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${isNotifyOn ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/40' : 'text-stone-400 hover:bg-stone-200/70 dark:hover:bg-stone-800 hover:text-stone-600 dark:hover:text-stone-200'}" title="${isNotifyOn ? '新着通知ON（10分毎）' : '新着通知OFF'}"><i data-lucide="${isNotifyOn ? 'bell-ring' : 'bell'}" class="w-3.5 h-3.5"></i></button></td>
+          <td class="py-2.5 px-3"><div class="flex items-center gap-2"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}>${SVG_GRIP_VERTICAL}</div></td>
+          <td class="py-2.5 px-3"><div class="flex items-center gap-2.5 min-w-0">${folderChannelAvatarHtml(ch, 'w-7 h-7')}<span class="font-medium truncate max-w-[260px]">${escapeHtml(ch.title)}</span>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-lenval-muted hover:text-black dark:hover:text-white flex-shrink-0">${SVG_EXTERNAL_LINK}</a>` : ''}</div></td>
+          <td class="py-2.5 px-2 text-center"><button type="button" data-manage-notify-ch="${escapeHtml(ch.id)}" data-manage-notify-title="${escapeHtml(ch.title)}" class="w-7 h-7 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${isNotifyOn ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/40' : 'text-stone-400 hover:bg-stone-200/70 dark:hover:bg-stone-800 hover:text-stone-600 dark:hover:text-stone-200'}" title="${isNotifyOn ? '新着通知ON（10分毎）' : '新着通知OFF'}">${isNotifyOn ? SVG_BELL_RING : SVG_BELL}</button></td>
           <td class="py-2.5 px-3"><div class="flex flex-wrap items-center gap-1.5">${pills}</div></td>
           <td class="py-2.5 px-3 whitespace-nowrap">${vCell}</td>
           <td class="py-2.5 px-3 whitespace-nowrap">${sCell}</td>
@@ -4465,7 +4946,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const bulkCount = document.getElementById('manageBulkCount');
     if (bulkBar) bulkBar.classList.toggle('hidden', manageSelectedIds.size === 0);
     if (bulkCount) bulkCount.textContent = String(manageSelectedIds.size);
-    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+  }
+
+  function updateManageRowInsightCells(chId) {
+    if (!chId) return;
+    const tbody = document.getElementById('manageChannelTableBody');
+    if (!tbody) return;
+    const ins = channelInsightsCache[chId];
+    if (!ins) return;
+    const rows = tbody.querySelectorAll('tr[data-drag-channel]');
+    for (const tr of rows) {
+      if (tr.getAttribute('data-drag-channel') === chId) {
+        const tds = tr.querySelectorAll('td');
+        if (tds.length >= 7) {
+          tds[4].innerHTML = formatInsightDateCell(ins.latest?.video);
+          tds[5].innerHTML = formatInsightDateCell(ins.latest?.short);
+          tds[6].innerHTML = formatInsightDateCell(ins.latest?.live);
+        }
+        break;
+      }
+    }
   }
 
   function addChannelsToFolder(folderId, channelIds) {
@@ -4481,8 +4981,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (added > 0) {
       saveFolders();
       showToast(`「${f.name}」に ${added} チャンネルを追加しました`);
-      renderFolderPage();
-      renderFolderManagePage();
+      if (folderPageMode === 'manage') {
+        updateFolderSidebarTree();
+        renderManageChannelTable();
+      } else {
+        renderFolderPage();
+        renderFolderManagePage();
+      }
     } else {
       showToast(`「${f.name}」にはすでに追加済みです`);
     }
@@ -4691,12 +5196,18 @@ document.addEventListener('DOMContentLoaded', () => {
         row.classList.add('folder-dragging');
       });
 
+      let lastDropHighlightEl = null;
+      const clearDropHighlight = () => {
+        if (lastDropHighlightEl) {
+          lastDropHighlightEl.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
+          lastDropHighlightEl = null;
+        }
+      };
+
       folderListContainer.addEventListener('dragend', () => {
         draggingFolderId = null;
         folderListContainer.querySelectorAll('.folder-dragging').forEach(el => el.classList.remove('folder-dragging'));
-        folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
-          el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
-        });
+        clearDropHighlight();
       });
 
       folderListContainer.addEventListener('dragover', (e) => {
@@ -4705,10 +5216,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!row) return;
           e.preventDefault();
           if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-          folderListContainer.querySelectorAll('.folder-drop-target').forEach(el => {
-            if (el !== row) el.classList.remove('folder-drop-target');
-          });
-          row.classList.add('folder-drop-target');
+          if (lastDropHighlightEl !== row) {
+            clearDropHighlight();
+            row.classList.add('folder-drop-target');
+            lastDropHighlightEl = row;
+          }
           return;
         }
 
@@ -4731,9 +5243,8 @@ document.addEventListener('DOMContentLoaded', () => {
           const isBefore = relY < rect.height * 0.25;
           const isAfter = relY > rect.height * 0.75;
 
-          folderListContainer.querySelectorAll('.folder-drop-before, .folder-drop-after, .folder-drop-target').forEach(el => {
-            if (el !== row) el.classList.remove('folder-drop-before', 'folder-drop-after', 'folder-drop-target');
-          });
+          if (lastDropHighlightEl !== row) clearDropHighlight();
+          lastDropHighlightEl = row;
 
           if (isBefore) {
             row.classList.add('folder-drop-before');
@@ -4774,6 +5285,7 @@ document.addEventListener('DOMContentLoaded', () => {
               if (Array.isArray(parsed)) ids = parsed;
             } catch (err) {}
           }
+          draggingChannelIds = [];
           addChannelsToFolder(row.getAttribute('data-folder-drop'), ids);
           return;
         }
@@ -4799,6 +5311,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.target.closest('input, button, a')) { e.preventDefault(); return; }
         const tr = e.target.closest('tr[data-drag-channel]');
         if (!tr) return;
+        if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
+        if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+        if (typeof hideChannelHoverCard === 'function') hideChannelHoverCard();
         const chId = tr.getAttribute('data-drag-channel');
         draggingChannelIds = manageSelectedIds.has(chId) ? Array.from(manageSelectedIds) : [chId];
         if (e.dataTransfer) {
@@ -4837,8 +5352,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!f) return;
         f.channelIds = f.channelIds.filter(x => x !== chId);
         saveFolders();
-        renderFolderPage();
-        renderFolderManagePage();
+        if (folderPageMode === 'manage') {
+          updateFolderSidebarTree();
+          renderManageChannelTable();
+        } else {
+          renderFolderPage();
+          renderFolderManagePage();
+        }
         showToast(`「${f.name}」から外しました`);
         addAppLog('folder', 'チャンネルをフォルダから除外', `${chId} <- ${f.name}`);
       });
@@ -4880,7 +5400,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    on('manageFetchInsightsBtn', () => fetchManageChannelInsightsBatch());
+    on('manageFetchInsightsBtn', () => fetchManageChannelInsightsBatch({ missingOnly: false }));
+    on('manageFetchMissingInsightsBtn', () => fetchManageChannelInsightsBatch({ missingOnly: true }));
     on('manageHoverSettingsBtn', () => {
       const panel = document.getElementById('manageHoverSettingsPanel');
       if (panel) panel.classList.toggle('hidden');
@@ -4896,7 +5417,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const hoverCountSel = document.getElementById('hoverPreviewCountSelect');
     if (hoverCountSel) {
       hoverCountSel.addEventListener('change', () => {
-        channelHoverSettings.count = Number(hoverCountSel.value) || 3;
+        channelHoverSettings.count = Number(hoverCountSel.value) || 4;
         saveChannelHoverSettings();
         showToast('ホバー表示件数を更新しました');
       });
@@ -4913,7 +5434,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!hoverCard) return;
       const cat = activeCat || channelHoverSettings.category || 'video';
       currentHoverCategory = cat;
-      const count = Number(channelHoverSettings.count) || 3;
+      const count = Number(channelHoverSettings.count) || 4;
       const url = ch.id.startsWith('UC') ? `https://www.youtube.com/channel/${encodeURIComponent(ch.id)}` : '';
 
       const latestBadge = (label, entry) => {
@@ -4925,7 +5446,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (entry && entry.publishedText) {
           txt = entry.publishedText;
         }
-        return `<span class="px-2 py-0.5 rounded bg-lenval-surface dark:bg-stone-800 text-[10px] text-lenval-muted dark:text-stone-300">${label}: <strong class="font-mono text-lenval-dark dark:text-stone-100">${escapeHtml(txt)}</strong></span>`;
+        return `<span class="px-2 py-0.5 rounded bg-lenval-surface dark:bg-stone-800 text-[12px] text-lenval-muted dark:text-stone-300">${label}: <strong class="font-mono text-lenval-dark dark:text-stone-100">${escapeHtml(txt)}</strong></span>`;
       };
 
       let bodyHtml = '';
@@ -4943,11 +5464,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const itemsHtml = items.length > 0
           ? items.map(v => {
               const vUrl = v.isShort ? `https://www.youtube.com/shorts/${encodeURIComponent(v.id)}` : `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`;
-              return `<a href="${vUrl}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800/80 transition-colors group">
-                <img src="${escapeHtml(v.thumbnail || '')}" alt="" class="w-20 aspect-video object-cover rounded flex-shrink-0 bg-stone-800">
+              return `<a href="${vUrl}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="flex items-center gap-3 p-1 min-h-0 h-full rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800/80 transition-colors group overflow-hidden">
+                <img src="${escapeHtml(v.thumbnail || '')}" alt="" class="h-full max-h-[100px] w-auto aspect-video object-cover rounded flex-shrink-0 bg-stone-800">
                 <div class="min-w-0 flex-1">
-                  <div class="text-[11px] font-medium line-clamp-2 group-hover:text-blue-500 leading-snug">${escapeHtml(v.title || '')}</div>
-                  <div class="text-[10px] text-lenval-muted dark:text-stone-400 mt-0.5">${escapeHtml(v.publishedText || '')}</div>
+                  <div class="text-[14px] font-medium line-clamp-2 group-hover:text-blue-500 leading-snug">${escapeHtml(v.title || '')}</div>
+                  <div class="text-[12px] text-lenval-muted dark:text-stone-400 mt-1">${escapeHtml(v.publishedText || '')}</div>
                 </div>
               </a>`;
             }).join('')
@@ -4956,36 +5477,36 @@ document.addEventListener('DOMContentLoaded', () => {
         const rawDesc = (ins.description || '').trim();
         const displayDesc = ins.descriptionJa ? escapeHtml(ins.descriptionJa) : desc;
         bodyHtml = `
-          <div class="flex flex-wrap gap-1.5">${latestBadge('動画', ins.latest?.video)}${latestBadge('ショート', ins.latest?.short)}${latestBadge('LIVE', ins.latest?.live)}</div>
-          <p id="channelHoverDescText" class="text-[11px] text-lenval-muted dark:text-stone-300 line-clamp-3 leading-relaxed bg-lenval-surface/60 dark:bg-stone-900/60 p-2 rounded-lg">${displayDesc}</p>
-          <div class="flex items-center justify-between gap-1 border-b border-lenval-border/60 dark:border-stone-800 pb-1.5">
+          <div class="shrink-0 flex flex-wrap gap-1.5">${latestBadge('動画', ins.latest?.video)}${latestBadge('ショート', ins.latest?.short)}${latestBadge('LIVE', ins.latest?.live)}</div>
+          <div class="shrink-0 bg-lenval-surface/60 dark:bg-stone-900/60 p-2.5 rounded-lg"><p id="channelHoverDescText" class="text-[13px] text-lenval-muted dark:text-stone-300 line-clamp-6 leading-relaxed">${displayDesc}</p></div>
+          <div class="shrink-0 flex items-center justify-between gap-1 border-b border-lenval-border/60 dark:border-stone-800 pb-1.5">
             <div class="flex items-center gap-1">
-              ${tabs.map(t => `<button type="button" data-hover-tab="${t.key}" class="px-2 py-1 rounded-md text-[11px] cursor-pointer ${cat === t.key ? 'bg-blue-600 text-white font-medium' : 'text-lenval-muted hover:bg-lenval-surface dark:hover:bg-stone-800'}">${t.label}</button>`).join('')}
+              ${tabs.map(t => `<button type="button" data-hover-tab="${t.key}" class="px-2.5 py-1 rounded-md text-[13px] cursor-pointer ${cat === t.key ? 'bg-blue-600 text-white font-medium' : 'text-lenval-muted hover:bg-lenval-surface dark:hover:bg-stone-800'}">${t.label}</button>`).join('')}
             </div>
-            <span class="text-[10px] text-lenval-muted dark:text-stone-400 font-mono">${count}件</span>
+            <span class="text-[12px] text-lenval-muted dark:text-stone-400 font-mono">${count}件</span>
           </div>
-          <div class="space-y-1 max-h-[240px] overflow-y-auto">${itemsHtml}</div>
+          <div class="flex-1 min-h-0 overflow-hidden grid gap-1" style="grid-template-rows: repeat(${Math.max(1, items.length)}, minmax(0, 1fr));">${itemsHtml}</div>
         `;
       }
 
       hoverCard.innerHTML = `
-        <div class="space-y-2.5">
+        <div class="flex flex-col gap-2.5 h-full min-h-0">
           <div class="flex items-center gap-2.5">
             ${folderChannelAvatarHtml(ch, 'w-8 h-8')}
             <div class="min-w-0 flex-1">
-              <div class="font-semibold text-xs truncate">${escapeHtml(ch.title || '')}</div>
-              ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-[10px] text-blue-500 hover:underline">YouTubeで開く</a>` : ''}
+              <div class="font-semibold text-[15px] truncate">${escapeHtml(ch.title || '')}</div>
+              ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="text-[12px] text-blue-500 hover:underline">YouTubeで開く</a>` : ''}
             </div>
           </div>
           ${bodyHtml}
         </div>
       `;
       if (ins && ins.description && !ins.descriptionJa && !/[\u3040-\u309F\u30A0-\u30FF]/.test(ins.description) && isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
-        const targetChId = chId;
+        const targetChId = ch.id;
         chrome.runtime.sendMessage({ action: 'TRANSLATE_TO_JA', text: ins.description }, (tRes) => {
           if (tRes && tRes.success && tRes.translated) {
             ins.descriptionJa = tRes.translated;
-            if (currentHoverChId === targetChId) {
+            if (currentHoverChannelId === targetChId) {
               const descEl = document.getElementById('channelHoverDescText');
               if (descEl) descEl.textContent = tRes.translated;
             }
@@ -4997,11 +5518,19 @@ document.addEventListener('DOMContentLoaded', () => {
     function positionHoverCard(anchorRect) {
       if (!hoverCard) return;
       hoverCard.classList.remove('hidden');
-      const cardW = hoverCard.offsetWidth || 380;
-      const cardH = hoverCard.offsetHeight || 320;
-      // 画面右側に固定寄りで表示し、左側のチャンネル一覧やフォルダツリーに被らないようにする
-      const left = Math.max(12, window.innerWidth - cardW - 20);
+      // 「動画 最新日」列の左端から画面右端までカードを広げる
+      const rightMargin = 20;
+      const videoTh = document.getElementById('manageSortVideoBtn')?.closest('th');
+      const thLeft = videoTh ? Math.round(videoTh.getBoundingClientRect().left) : 0;
+      const left = thLeft > 12 && (window.innerWidth - thLeft - rightMargin) >= 380
+        ? thLeft
+        : Math.max(12, window.innerWidth - 380 - rightMargin);
+      hoverCard.style.width = `${window.innerWidth - left - rightMargin}px`;
+      hoverCard.style.maxWidth = 'none';
+      // 縦方向も画面いっぱい近くまで広げる（最大 720px）
       const minTop = 52;
+      const cardH = Math.max(420, Math.min(720, window.innerHeight - minTop - 12));
+      hoverCard.style.height = `${cardH}px`;
       const maxTop = Math.max(minTop, window.innerHeight - cardH - 12);
       const top = Math.min(Math.max(minTop, anchorRect.top - 16), maxTop);
       hoverCard.style.left = `${left}px`;
@@ -5023,7 +5552,7 @@ document.addEventListener('DOMContentLoaded', () => {
               renderHoverCardContent(ch, res.insight, currentHoverCategory);
               positionHoverCard(anchorEl.getBoundingClientRect());
             }
-            renderManageChannelTable();
+            updateManageRowInsightCells(chId);
           }
         });
       }
@@ -5037,6 +5566,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const manageTbodyForHover = document.getElementById('manageChannelTableBody');
     if (manageTbodyForHover && hoverCard) {
       manageTbodyForHover.addEventListener('mouseover', (e) => {
+        if ((draggingChannelIds && draggingChannelIds.length > 0) || draggingFolderId) return;
         const tr = e.target.closest('tr[data-drag-channel]');
         if (!tr) return;
         const chId = tr.getAttribute('data-drag-channel');
@@ -5070,22 +5600,28 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    async function fetchManageChannelInsightsBatch() {
+    async function fetchManageChannelInsightsBatch({ missingOnly = false } = {}) {
       if (isFetchingInsightsBatch) {
         stopInsightsBatchRequested = true;
         return;
       }
       if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
-      const targets = getFilteredManageChannels().filter(ch => ch.id && ch.id.startsWith('UC'));
+      const targets = getFilteredManageChannels().filter(ch => {
+        if (!ch.id || !ch.id.startsWith('UC')) return false;
+        if (missingOnly && channelInsightsCache[ch.id]) return false;
+        return true;
+      });
       if (targets.length === 0) {
-        showToast('対象チャンネルがありません');
+        showToast(missingOnly ? '未取得のチャンネルはありません' : '対象チャンネルがありません');
         return;
       }
       isFetchingInsightsBatch = true;
       stopInsightsBatchRequested = false;
-      const btn = document.getElementById('manageFetchInsightsBtn');
+      const btnId = missingOnly ? 'manageFetchMissingInsightsBtn' : 'manageFetchInsightsBtn';
+      const defaultLabel = missingOnly ? '未取得を取得' : '最新日を取得';
+      const btn = document.getElementById(btnId);
       const prog = document.getElementById('manageInsightsProgress');
-      if (btn) btn.querySelector('span').textContent = '取得を停止';
+      if (btn && btn.querySelector('span')) btn.querySelector('span').textContent = '取得を停止';
       if (prog) {
         prog.classList.remove('hidden');
         prog.textContent = `0 / ${targets.length}`;
@@ -5111,9 +5647,10 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       await Promise.all([worker(), worker(), worker()]);
       isFetchingInsightsBatch = false;
-      if (btn) btn.querySelector('span').textContent = '最新日を取得';
+      if (btn && btn.querySelector('span')) btn.querySelector('span').textContent = defaultLabel;
       if (prog) prog.classList.add('hidden');
       renderManageChannelTable();
+      if (typeof scheduleDriveSync === 'function') scheduleDriveSync('channelInsights');
       showToast(stopInsightsBatchRequested ? '最新日の取得を中断しました' : '最新日の取得が完了しました');
     }
     const mAllCb = document.getElementById('manageSelectAllCb');
@@ -5321,6 +5858,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : [],
       assistSettings: typeof assistSettings !== 'undefined' ? assistSettings : null,
       tagStore: typeof cachedTagStore !== 'undefined' ? cachedTagStore : null,
+      channelInsights: (typeof channelInsightsCache === 'object' && channelInsightsCache) ? channelInsightsCache : {},
       generalSettings: {
         theme: localStorage.getItem('tubeFolio_theme') || (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
         playbackMode: typeof currentPlaybackMode !== 'undefined' ? currentPlaybackMode : (localStorage.getItem('tubeFolio_playback_mode') || 'modal'),
@@ -5454,6 +5992,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof renderTagSearchTab === 'function') renderTagSearchTab();
       }
+      if (data.channelInsights && typeof data.channelInsights === 'object' && !Array.isArray(data.channelInsights) && typeof channelInsightsCache !== 'undefined') {
+        Object.entries(data.channelInsights).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = channelInsightsCache[cid];
+          if (!cur || (Number(val.fetchedAt) || 0) >= (Number(cur.fetchedAt) || 0)) {
+            channelInsightsCache[cid] = val;
+          }
+        });
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_channel_insights: channelInsightsCache }).catch(() => {});
+        }
+        if (isFolderPageActive && folderPageMode === 'manage' && typeof renderManageChannelTable === 'function') {
+          renderManageChannelTable();
+        }
+      }
       if (data.generalSettings && typeof data.generalSettings === 'object') {
         const gs = data.generalSettings;
         if (gs.theme === 'dark' || gs.theme === 'light') {
@@ -5527,7 +6080,17 @@ document.addEventListener('DOMContentLoaded', () => {
             adFastForward: gs.ytToolsSettings.adFastForward !== false,
             sponsorBlock: gs.ytToolsSettings.sponsorBlock !== false,
             autoSubtitle: gs.ytToolsSettings.autoSubtitle !== false,
-            closeChapterOnSelect: !!gs.ytToolsSettings.closeChapterOnSelect
+            closeChapterOnSelect: !!gs.ytToolsSettings.closeChapterOnSelect,
+            pipEnabled: gs.ytToolsSettings.pipEnabled !== false,
+            pipPosition: ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'manual'].includes(gs.ytToolsSettings.pipPosition) ? gs.ytToolsSettings.pipPosition : 'bottom-right',
+            endScreenEnabled: gs.ytToolsSettings.endScreenEnabled !== false,
+            endScreenBeforeSec: Math.max(0, Number(gs.ytToolsSettings.endScreenBeforeSec) || 0),
+            ytThumbQuickSave: gs.ytToolsSettings.ytThumbQuickSave !== false,
+            bedtimeEnabled: !!gs.ytToolsSettings.bedtimeEnabled,
+            bedtimeStart: typeof gs.ytToolsSettings.bedtimeStart === 'string' ? gs.ytToolsSettings.bedtimeStart : '23:30',
+            bedtimeEnd: typeof gs.ytToolsSettings.bedtimeEnd === 'string' ? gs.ytToolsSettings.bedtimeEnd : '06:00',
+            breakEnabled: !!gs.ytToolsSettings.breakEnabled,
+            breakMinutes: Math.max(5, Number(gs.ytToolsSettings.breakMinutes) || 60)
           };
           try { localStorage.setItem(YT_TOOLS_SETTINGS_KEY, JSON.stringify(ytToolsSettings)); } catch (_) {}
           if (isExtensionEnv && chrome.storage && chrome.storage.local) {
@@ -5548,19 +6111,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  let driveSyncScheduleTimer = null;
   function scheduleDriveSync() {
     if (isApplyingRemoteSync || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
-    const nowIso = new Date().toISOString();
-    const localData = collectSyncData();
-    chrome.storage.local.get(['tubeFolio_drive_meta'], (res) => {
-      const prevMeta = (res && res.tubeFolio_drive_meta) || {};
-      // 削除や編集がDriveの古いデータで勝手に復活・上書きされないよう、ローカル更新時刻とスナップショットのみ保存する
-      chrome.storage.local.set({
-        tubeFolio_sync_snapshot: { updatedAt: nowIso, data: localData },
-        tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
+    if (driveSyncScheduleTimer) clearTimeout(driveSyncScheduleTimer);
+    driveSyncScheduleTimer = setTimeout(() => {
+      driveSyncScheduleTimer = null;
+      const nowIso = new Date().toISOString();
+      const localData = collectSyncData();
+      chrome.storage.local.get(['tubeFolio_drive_meta'], (res) => {
+        const prevMeta = (res && res.tubeFolio_drive_meta) || {};
+        chrome.storage.local.set({
+          tubeFolio_sync_snapshot: { updatedAt: nowIso, data: localData },
+          tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
+        });
+        refreshDriveSyncUI();
       });
-      refreshDriveSyncUI();
-    });
+    }, 800);
   }
 
   if (isExtensionEnv && chrome.storage && chrome.storage.onChanged) {
@@ -5573,6 +6140,18 @@ document.addEventListener('DOMContentLoaded', () => {
         refreshDriveSyncUI();
       } else if (metaNew) {
         refreshDriveSyncUI();
+      }
+      const bgNotifyEvents = changes.tubeFolio_notify_bg_events && changes.tubeFolio_notify_bg_events.newValue;
+      if (Array.isArray(bgNotifyEvents) && bgNotifyEvents.length > 0) {
+        bgNotifyEvents.forEach((n) => {
+          if (n && n.videoId) {
+            seenNotifyVideoIds.add(n.videoId);
+            const savedItem = addNotificationHistoryItem(n);
+            showVideoNotificationBanner(savedItem);
+          }
+        });
+        saveSeenNotifyVideoIds();
+        chrome.storage.local.remove(['tubeFolio_notify_bg_events']).catch(() => {});
       }
     });
   }
@@ -5620,6 +6199,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const rows = [
       { name: 'フォルダ設定・アイコン', value: `フォルダ: ${folderList.length}個 / PNGアイコン: ${pngIconCount}個 / 登録ch: ${totalFolderChannels}件`, mode: '通常同期' },
+      { name: 'フォルダ管理（最新日）', value: `${Object.keys(data.channelInsights || {}).length} チャンネル`, mode: 'マージ共有' },
       { name: '再生リストの並び順', value: `並び順設定: ${playlistOrderCount} 件`, mode: '通常同期' },
       { name: 'ブックマーク', value: `${bookmarkCount} 件（詳細キャッシュ: ${bookmarkVideoCacheCount} 件）`, mode: '通常同期' },
       { name: 'URL追加動画', value: `${customVideoCount} 件`, mode: '通常同期' },
@@ -6081,6 +6661,14 @@ document.addEventListener('DOMContentLoaded', () => {
           if (typeof renderAllViews === 'function') renderAllViews();
         }
       }
+      setTimeout(() => {
+        if (typeof getSubscribedChannels === 'function') {
+          getSubscribedChannels(true).then(() => {
+            if (typeof renderAllViews === 'function') renderAllViews();
+            if (isFolderPageActive && folderPageMode === 'manage' && typeof renderFolderManagePage === 'function') renderFolderManagePage();
+          });
+        }
+      }, 2000);
       if (res && Array.isArray(res.tubeFolio_playlist_order)) {
         ytPlaylistOrder = res.tubeFolio_playlist_order;
         if (ytPlaylists.length > 0) {
@@ -6191,6 +6779,46 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       if (homeFilterBarEl) homeFilterBarEl.classList.remove('hidden');
     }
+  }
+
+  const playlistPendingRemoveTimers = new Map();
+
+  function findPlaylistCardEl(videoId) {
+    const grid = document.getElementById('playlistVideoGrid');
+    if (!grid || !videoId) return null;
+    const esc = CSS.escape(videoId);
+    const btn = grid.querySelector(`[data-action="quick-save-playlist"][data-video-id="${esc}"], [data-action="playlist-menu"][data-video-id="${esc}"]`);
+    return btn ? btn.closest('article, .group') : null;
+  }
+
+  function cancelRemoveFromCurrentPlaylist(playlistId, videoId) {
+    if (!playlistId || !videoId) return;
+    const key = `${playlistId}:${videoId}`;
+    const timer = playlistPendingRemoveTimers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      playlistPendingRemoveTimers.delete(key);
+    }
+    const card = findPlaylistCardEl(videoId);
+    if (card) card.style.opacity = '';
+  }
+
+  function scheduleRemoveFromCurrentPlaylist(playlistId, videoId) {
+    if (!isPlaylistPageActive || selectedPlaylistId !== playlistId || !videoId) return;
+    cancelRemoveFromCurrentPlaylist(playlistId, videoId);
+    const card = findPlaylistCardEl(videoId);
+    if (card) {
+      card.style.transition = 'opacity 0.25s';
+      card.style.opacity = '0.45';
+    }
+    const key = `${playlistId}:${videoId}`;
+    const timer = setTimeout(() => {
+      playlistPendingRemoveTimers.delete(key);
+      if (!isPlaylistPageActive || selectedPlaylistId !== playlistId) return;
+      playlistVideos = playlistVideos.filter(v => v.id !== videoId);
+      renderPlaylistVideos();
+    }, 3000);
+    playlistPendingRemoveTimers.set(key, timer);
   }
 
   function renderPlaylistVideos() {
@@ -6688,8 +7316,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (res && res.success) {
           if (nextAdd) {
             quickSavedVideoIds.add(vid);
+            cancelRemoveFromCurrentPlaylist(targetPid, vid);
           } else {
             quickSavedVideoIds.delete(vid);
+            scheduleRemoveFromCurrentPlaylist(targetPid, vid);
           }
           updateQuickSaveButtonsUI(vid);
           showToast(nextAdd ? `「${targetTitle}」に保存しました` : `「${targetTitle}」から削除しました`);
@@ -6727,15 +7357,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const ptitle = optBtn.getAttribute('data-pl-title') || '';
       const wasContains = optBtn.getAttribute('data-pl-contains') === '1';
       const nextAdd = !wasContains;
+      const targetVid = currentPlaylistMenuVideoId;
       optBtn.disabled = true;
       chrome.runtime.sendMessage({
         action: 'TOGGLE_VIDEO_IN_PLAYLIST',
         playlistId: pid,
-        videoId: currentPlaylistMenuVideoId,
+        videoId: targetVid,
         add: nextAdd
       }, (res) => {
         optBtn.disabled = false;
         if (res && res.success) {
+          if (nextAdd) cancelRemoveFromCurrentPlaylist(pid, targetVid);
+          else scheduleRemoveFromCurrentPlaylist(pid, targetVid);
           optBtn.setAttribute('data-pl-contains', nextAdd ? '1' : '0');
           const box = optBtn.querySelector('span:first-child');
           if (box) {
@@ -6809,6 +7442,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isExtensionEnv && chrome.storage && chrome.storage.local) {
       chrome.storage.local.set({ [NOTIFY_CHANNELS_KEY]: arr }).catch(() => {});
     }
+    if (typeof syncNotifyStateToStorage === 'function') syncNotifyStateToStorage();
   }
 
   function saveNotifySettings() {
@@ -6816,6 +7450,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isExtensionEnv && chrome.storage && chrome.storage.local) {
       chrome.storage.local.set({ [NOTIFY_SETTINGS_KEY]: notifySettings }).catch(() => {});
     }
+    if (typeof syncNotifyStateToStorage === 'function') syncNotifyStateToStorage();
   }
 
   function saveNotificationHistory() {
@@ -6828,6 +7463,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const arr = Array.from(seenNotifyVideoIds).slice(-2000);
     seenNotifyVideoIds = new Set(arr);
     try { localStorage.setItem(NOTIFY_SEEN_IDS_KEY, JSON.stringify(arr)); } catch (_) {}
+    if (typeof syncNotifyStateToStorage === 'function') syncNotifyStateToStorage();
   }
 
   function toggleChannelNotify(channelId, channelTitle = '') {
@@ -6989,9 +7625,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const shownBannerVideoIds = new Set();
+
   function showVideoNotificationBanner(item) {
     const container = document.getElementById('videoNotificationContainer');
     if (!container || !item) return;
+    if (!item.isTest && item.videoId) {
+      if (shownBannerVideoIds.has(item.videoId)) return;
+      shownBannerVideoIds.add(item.videoId);
+    }
 
     while (container.children.length >= 4) {
       container.firstElementChild.remove();
@@ -7100,15 +7742,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     notifyCheckInProgress = true;
     const isBaseline = !notifyBaselineReady && !manual;
-    addAppLog('notify', '新着動画チェック開始', `対象ベル:${bellIds.length}ch / キーワード:${keywords.length}件${isBaseline ? ' (初回ベースライン)' : ''}`);
+    addAppLog('notify', '新着動画チェック開始', `対象ベル:${bellIds.length}ch / キーワード:${keywords.length}件${isBaseline ? ' (初回)' : ''}`);
 
+    const knownMerged = Array.from(new Set([
+      ...seenNotifyVideoIds,
+      ...notificationHistory.map(h => h && h.videoId).filter(Boolean)
+    ]));
     chrome.runtime.sendMessage({
       action: 'CHECK_NEW_VIDEOS',
       bellChannelIds: bellIds,
       allChannelIds: allIds,
       keywords,
-      knownVideoIds: Array.from(seenNotifyVideoIds),
-      baselineOnly: isBaseline
+      knownVideoIds: knownMerged,
+      baselineOnly: false
     }, (res) => {
       notifyCheckInProgress = false;
       if (chrome.runtime.lastError || !res || !res.success) {
@@ -7126,15 +7772,18 @@ document.addEventListener('DOMContentLoaded', () => {
       if (isBaseline) {
         notifyBaselineReady = true;
         try { localStorage.setItem(NOTIFY_BASELINE_KEY, '1'); } catch (_) {}
-        addAppLog('notify', '初回ベースライン登録完了', `${res.discoveredIds ? res.discoveredIds.length : 0}件の既存動画を記録`);
-        return;
       }
+      syncNotifyStateToStorage();
 
-      const list = Array.isArray(res.notifications) ? res.notifications : [];
+      const rawList = Array.isArray(res.notifications) ? res.notifications : [];
+      const list = isBaseline ? rawList.slice(0, 3) : rawList;
       if (list.length > 0) {
         list.forEach((n) => {
           const savedItem = addNotificationHistoryItem(n);
           showVideoNotificationBanner(savedItem);
+          if (isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({ action: 'BROADCAST_CUSTOM_NOTIFY_BANNER', item: savedItem }, () => { void chrome.runtime.lastError; });
+          }
         });
         addAppLog('notify', '新着動画を検出', `${list.length}件を通知しました`);
         if (manual) showToast(`${list.length}件の新着動画を検出しました`);
@@ -7158,6 +7807,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     const saved = addNotificationHistoryItem(testItem);
     showVideoNotificationBanner(saved);
+    if (isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'BROADCAST_CUSTOM_NOTIFY_BANNER', item: saved }, () => { void chrome.runtime.lastError; });
+    }
     addAppLog('notify', '通知テストを実行', testItem.title);
     showToast('テスト通知を表示しました');
   }
@@ -7236,23 +7888,45 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const parseNotifyKeywordsText = (raw) => {
+    const tokens = String(raw || '').split(/[,，、\r\n]+/).map(s => s.trim()).filter(Boolean);
+    const seen = new Set();
+    const result = [];
+    for (const t of tokens) {
+      const low = t.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        result.push(t);
+      }
+    }
+    return result;
+  };
+
   const settingsNotifyKeywordInput = document.getElementById('settingsNotifyKeywordInput');
   const settingsNotifyKeywordAddBtn = document.getElementById('settingsNotifyKeywordAddBtn');
   const addNotifyKeywordFromInput = () => {
     if (!settingsNotifyKeywordInput) return;
-    const kw = settingsNotifyKeywordInput.value.trim();
-    if (!kw) return;
-    if (notifySettings.keywords.some(k => k.toLowerCase() === kw.toLowerCase())) {
+    const candidates = parseNotifyKeywordsText(settingsNotifyKeywordInput.value);
+    if (candidates.length === 0) return;
+    const existingSet = new Set(notifySettings.keywords.map(k => k.toLowerCase()));
+    const added = [];
+    for (const kw of candidates) {
+      if (!existingSet.has(kw.toLowerCase())) {
+        existingSet.add(kw.toLowerCase());
+        notifySettings.keywords.push(kw);
+        added.push(kw);
+      }
+    }
+    settingsNotifyKeywordInput.value = '';
+    if (added.length === 0) {
       showToast('同じキーワードがすでに登録されています');
       return;
     }
-    notifySettings.keywords.push(kw);
-    settingsNotifyKeywordInput.value = '';
     saveNotifySettings();
     if (typeof scheduleDriveSync === 'function') scheduleDriveSync('notifyKeywords');
     renderNotifySettingsUI();
-    addAppLog('notify', '例外キーワードを追加', kw);
-    showToast(`キーワード「${kw}」を追加しました`);
+    addAppLog('notify', '例外キーワードを追加', added.join(', '));
+    showToast(added.length === 1 ? `キーワード「${added[0]}」を追加しました` : `${added.length}件のキーワードを追加しました`);
   };
   if (settingsNotifyKeywordAddBtn) settingsNotifyKeywordAddBtn.addEventListener('click', addNotifyKeywordFromInput);
   if (settingsNotifyKeywordInput) {
@@ -7261,6 +7935,38 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         addNotifyKeywordFromInput();
       }
+    });
+  }
+
+  const settingsNotifyKeywordBulkEditBtn = document.getElementById('settingsNotifyKeywordBulkEditBtn');
+  const settingsNotifyKeywordBulkWrap = document.getElementById('settingsNotifyKeywordBulkWrap');
+  const settingsNotifyKeywordBulkTextarea = document.getElementById('settingsNotifyKeywordBulkTextarea');
+  const settingsNotifyKeywordBulkSaveBtn = document.getElementById('settingsNotifyKeywordBulkSaveBtn');
+  const settingsNotifyKeywordBulkCancelBtn = document.getElementById('settingsNotifyKeywordBulkCancelBtn');
+  if (settingsNotifyKeywordBulkEditBtn && settingsNotifyKeywordBulkWrap) {
+    settingsNotifyKeywordBulkEditBtn.addEventListener('click', () => {
+      const willOpen = settingsNotifyKeywordBulkWrap.classList.contains('hidden');
+      if (willOpen && settingsNotifyKeywordBulkTextarea) {
+        settingsNotifyKeywordBulkTextarea.value = notifySettings.keywords.join(', ');
+      }
+      settingsNotifyKeywordBulkWrap.classList.toggle('hidden', !willOpen);
+    });
+  }
+  if (settingsNotifyKeywordBulkCancelBtn && settingsNotifyKeywordBulkWrap) {
+    settingsNotifyKeywordBulkCancelBtn.addEventListener('click', () => {
+      settingsNotifyKeywordBulkWrap.classList.add('hidden');
+    });
+  }
+  if (settingsNotifyKeywordBulkSaveBtn && settingsNotifyKeywordBulkTextarea && settingsNotifyKeywordBulkWrap) {
+    settingsNotifyKeywordBulkSaveBtn.addEventListener('click', () => {
+      const nextList = parseNotifyKeywordsText(settingsNotifyKeywordBulkTextarea.value);
+      notifySettings.keywords = nextList;
+      saveNotifySettings();
+      if (typeof scheduleDriveSync === 'function') scheduleDriveSync('notifyKeywords');
+      renderNotifySettingsUI();
+      settingsNotifyKeywordBulkWrap.classList.add('hidden');
+      addAppLog('notify', '例外キーワードを一括編集', `${nextList.length}件`);
+      showToast(`例外キーワードを保存しました（${nextList.length}件）`);
     });
   }
 
@@ -7333,7 +8039,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   renderNotifySettingsUI();
   renderNotificationHistoryPanel();
-  setTimeout(() => runNewVideoCheck({ manual: false }), 15000);
+  function syncNotifyStateToStorage() {
+    if (!isExtensionEnv || !chrome.storage || !chrome.storage.local) return;
+    const allIds = Array.isArray(subscribedChannels) ? subscribedChannels.map(c => c.id).filter(Boolean) : [];
+    chrome.storage.local.set({
+      tubeFolio_notify_state: {
+        enabled: !!notifySettings.enabled,
+        intervalMinutes: Number(notifySettings.intervalMinutes) || 10,
+        bellChannelIds: Array.from(notifyChannelIds),
+        allChannelIds: allIds,
+        keywords: Array.isArray(notifySettings.keywords) ? notifySettings.keywords : [],
+        knownVideoIds: Array.from(seenNotifyVideoIds).slice(-500),
+        baselineReady: !!notifyBaselineReady
+      }
+    }).catch(() => {});
+  }
+
+  syncNotifyStateToStorage();
+  setTimeout(() => syncNotifyStateToStorage(), 1500);
+  setTimeout(() => runNewVideoCheck({ manual: false }), 3500);
   restartNewVideoCheckTimer();
 
   // =================================================================
