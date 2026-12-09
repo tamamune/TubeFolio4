@@ -77,10 +77,24 @@ function setupYouTubeHeaderRules() {
           resourceTypes: ['xmlhttprequest'],
           excludedInitiatorDomains: ['youtube.com']
         }
+      },
+      {
+        id: 5,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'Origin', operation: 'remove' }
+          ]
+        },
+        condition: {
+          urlFilter: ':11434/',
+          resourceTypes: ['xmlhttprequest', 'other']
+        }
       }
     ];
     const res = chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: [1, 2, 3, 4],
+      removeRuleIds: [1, 2, 3, 4, 5],
       addRules: rules
     });
     if (res && typeof res.catch === 'function') {
@@ -216,7 +230,16 @@ async function runBackgroundNewVideoCheck() {
     const list = isBaseline ? filtered.slice(0, 3) : filtered;
     if (list.length > 0) {
       await addNotifiedVideoIds(list.map(n => n.videoId));
-      await chrome.storage.local.set({ tubeFolio_notify_bg_events: list }).catch(() => {});
+      const prevRes = await chrome.storage.local.get(['tubeFolio_notify_bg_events']).catch(() => ({}));
+      const prevEvents = Array.isArray(prevRes && prevRes.tubeFolio_notify_bg_events) ? prevRes.tubeFolio_notify_bg_events : [];
+      const seenEvt = new Set();
+      const mergedEvents = [];
+      [...prevEvents, ...list].forEach((evt) => {
+        if (!evt || !evt.videoId || seenEvt.has(evt.videoId)) return;
+        seenEvt.add(evt.videoId);
+        mergedEvents.push(evt);
+      });
+      await chrome.storage.local.set({ tubeFolio_notify_bg_events: mergedEvents.slice(-50) }).catch(() => {});
       list.slice(0, 3).forEach((n) => broadcastCustomNotifyBanner(n));
     }
   } catch (e) {} finally {
@@ -3783,8 +3806,286 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .then(res => sendResponse(res))
       .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
+  } else if (request.action === 'FETCH_GOOGLE_TRENDS') {
+    fetchGoogleTrends({ hours: request.hours, force: !!request.force })
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'FETCH_GOOGLE_NEWS') {
+    fetchGoogleNewsForKeyword(request.keyword)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  } else if (request.action === 'OLLAMA_LIST_MODELS') {
+    listOllamaModels(request.endpoint)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message, models: [] }));
+    return true;
+  } else if (request.action === 'OLLAMA_CLASSIFY_CHANNEL') {
+    classifyChannelWithOllama(request)
+      .then(res => sendResponse(res))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
   }
 });
+
+// =====================================================================
+// Google 急上昇ワード & Google ニュース取得エンジン
+// =====================================================================
+const __googleTrendsCache = new Map();
+const __googleNewsCache = new Map();
+const GOOGLE_TRENDS_CACHE_TTL_MS = 5 * 60 * 1000;
+const GOOGLE_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function decodeXmlEntities(str) {
+  let s = String(str || '');
+  s = s.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, '$1');
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCharCode(n) : _;
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) ? String.fromCharCode(n) : _;
+    })
+    .trim();
+}
+
+function extractXmlTag(xml, tagName) {
+  const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, 'i');
+  const m = String(xml || '').match(re);
+  return m ? decodeXmlEntities(m[1]) : '';
+}
+
+async function fetchGoogleTrends({ hours = 24, force = false } = {}) {
+  const allowedHours = [4, 24, 48, 168];
+  const h = allowedHours.includes(Number(hours)) ? Number(hours) : 24;
+  const cacheKey = String(h);
+  const now = Date.now();
+  const cached = __googleTrendsCache.get(cacheKey);
+  if (!force && cached && (now - cached.ts) < GOOGLE_TRENDS_CACHE_TTL_MS) {
+    return { success: true, hours: h, items: cached.items, cached: true };
+  }
+
+  let items = [];
+  try {
+    const url = `https://trends.google.com/trending?geo=JP&hl=ja&hours=${h}`;
+    const resp = await fetch(url, {
+      headers: { 'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8' },
+      cache: 'no-store'
+    });
+    if (resp.ok) {
+      const html = await resp.text();
+      const m = html.match(/AF_initDataCallback\(\{key:\s*'ds:0'[^}]*?data:(\[[\s\S]*?\]),\s*sideChannel:/);
+      if (m && m[1]) {
+        const parsed = JSON.parse(m[1]);
+        const rawList = Array.isArray(parsed && parsed[1]) ? parsed[1] : [];
+        items = rawList
+          .filter(it => Array.isArray(it) && typeof it[0] === 'string' && it[0].trim())
+          .map(it => ({
+            keyword: it[0].trim(),
+            startedAt: Array.isArray(it[3]) ? (Number(it[3][0]) || 0) : 0,
+            volume: Number(it[6]) || 0,
+            growthPct: Number(it[8]) || 0,
+            related: Array.isArray(it[9]) ? it[9].filter(x => typeof x === 'string' && x.trim()).slice(0, 8) : [],
+            categories: Array.isArray(it[10]) ? it[10].map(Number).filter(n => Number.isFinite(n) && n > 0) : []
+          }));
+      }
+    }
+  } catch (e) {}
+
+  if (items.length === 0) {
+    try {
+      const rssResp = await fetch('https://trends.google.co.jp/trending/rss?geo=JP', { cache: 'no-store' });
+      if (rssResp.ok) {
+        const xml = await rssResp.text();
+        const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+        items = itemMatches.map((block) => {
+          const title = extractXmlTag(block, 'title');
+          const trafficRaw = extractXmlTag(block, 'ht:approx_traffic');
+          const vol = parseInt(String(trafficRaw).replace(/[^\d]/g, ''), 10) || 0;
+          const pubStr = extractXmlTag(block, 'pubDate');
+          const startedAt = pubStr ? Math.floor((Date.parse(pubStr) || 0) / 1000) : 0;
+          return {
+            keyword: title,
+            startedAt,
+            volume: vol,
+            growthPct: 0,
+            related: [],
+            categories: []
+          };
+        }).filter(it => it.keyword);
+      }
+    } catch (e) {}
+  }
+
+  items.sort((a, b) => (b.volume - a.volume) || (b.startedAt - a.startedAt));
+  const sliced = items.slice(0, 120);
+  if (sliced.length > 0) {
+    __googleTrendsCache.set(cacheKey, { ts: now, items: sliced });
+  }
+  return { success: true, hours: h, items: sliced, cached: false };
+}
+
+async function fetchGoogleNewsForKeyword(keyword) {
+  const kw = String(keyword || '').trim();
+  if (!kw) return { success: false, error: 'キーワードが空です', items: [] };
+
+  const now = Date.now();
+  const cached = __googleNewsCache.get(kw);
+  if (cached && (now - cached.ts) < GOOGLE_NEWS_CACHE_TTL_MS) {
+    return { success: true, keyword: kw, items: cached.items, cached: true };
+  }
+
+  let items = [];
+  try {
+    const bingUrl = `https://www.bing.com/news/search?q=${encodeURIComponent(kw)}&format=rss&mkt=ja-JP`;
+    const bingResp = await fetch(bingUrl, { cache: 'no-store' });
+    if (bingResp.ok) {
+      const xml = await bingResp.text();
+      const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+      items = itemMatches.slice(0, 6).map((block) => {
+        const title = extractXmlTag(block, 'title');
+        let link = extractXmlTag(block, 'link');
+        try {
+          const u = new URL(link);
+          const direct = u.searchParams.get('url');
+          if (direct && /^https?:\/\//i.test(direct)) link = direct;
+        } catch (_) {}
+        const pubDate = extractXmlTag(block, 'pubDate');
+        const source = extractXmlTag(block, 'News:Source') || extractXmlTag(block, 'source');
+        let thumbnail = extractXmlTag(block, 'News:Image');
+        if (thumbnail) {
+          thumbnail = thumbnail.replace(/^http:\/\//i, 'https://');
+          if (!/[?&]w=/.test(thumbnail)) {
+            thumbnail += (thumbnail.includes('?') ? '&' : '?') + 'w=160&h=110&c=14';
+          }
+        }
+        const publishedAt = pubDate ? (Date.parse(pubDate) || 0) : 0;
+        return { title, url: link, source, pubDate, publishedAt, thumbnail };
+      }).filter(it => it.title && it.url);
+    }
+  } catch (e) {}
+
+  if (items.length === 0) {
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(kw)}&hl=ja&gl=JP&ceid=JP:ja`;
+    const resp = await fetch(url, { cache: 'no-store' });
+    if (!resp.ok) {
+      return { success: false, error: `HTTP ${resp.status}`, items: [] };
+    }
+    const xml = await resp.text();
+    const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+    items = itemMatches.slice(0, 6).map((block) => {
+      let title = extractXmlTag(block, 'title');
+      const link = extractXmlTag(block, 'link');
+      const pubDate = extractXmlTag(block, 'pubDate');
+      const source = extractXmlTag(block, 'source');
+      if (source && title.endsWith(` - ${source}`)) {
+        title = title.slice(0, -(source.length + 3)).trim();
+      }
+      const publishedAt = pubDate ? (Date.parse(pubDate) || 0) : 0;
+      return { title, url: link, source, pubDate, publishedAt, thumbnail: '' };
+    }).filter(it => it.title && it.url);
+  }
+
+  if (__googleNewsCache.size >= 100) {
+    const firstKey = __googleNewsCache.keys().next().value;
+    if (firstKey !== undefined) __googleNewsCache.delete(firstKey);
+  }
+  __googleNewsCache.set(kw, { ts: now, items });
+  return { success: true, keyword: kw, items, cached: false };
+}
+
+// =====================================================================
+// ローカル LLM (Ollama) 連携エンジン
+// =====================================================================
+function normalizeOllamaEndpoint(endpoint) {
+  const raw = String(endpoint || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
+  return /^https?:\/\//i.test(raw) ? raw : 'http://127.0.0.1:11434';
+}
+
+async function listOllamaModels(endpoint) {
+  const base = normalizeOllamaEndpoint(endpoint);
+  const resp = await fetch(`${base}/api/tags`, { cache: 'no-store' });
+  if (!resp.ok) {
+    return { success: false, error: `HTTP ${resp.status}`, models: [] };
+  }
+  const data = await resp.json();
+  const models = Array.isArray(data && data.models)
+    ? data.models.map(m => m && m.name).filter(Boolean)
+    : [];
+  return { success: true, models };
+}
+
+async function classifyChannelWithOllama({ endpoint, model, channel = {}, folderPaths = [] } = {}) {
+  const base = normalizeOllamaEndpoint(endpoint);
+  const mdl = String(model || '').trim();
+  if (!mdl) return { success: false, error: 'モデルが未選択です' };
+  const paths = Array.isArray(folderPaths) ? folderPaths.filter(Boolean) : [];
+  if (paths.length === 0) return { success: false, error: 'フォルダ一覧が空です' };
+
+  const titles = Array.isArray(channel.titles) ? channel.titles.slice(0, 12).join('\n- ') : '';
+  const topWords = Array.isArray(channel.topWords) ? channel.topWords.slice(0, 15).join(', ') : '';
+  const desc = String(channel.description || '').slice(0, 400);
+
+  const systemPrompt = [
+    'あなたはYouTubeチャンネルのフォルダ分類アシスタントです。',
+    '与えられたチャンネル情報に最も合うフォルダを、候補フォルダ一覧の中から1つだけ選んでください。',
+    '必ず次のJSON形式のみで回答してください: {"folder":"候補一覧から完全一致するフォルダパス1つ（該当なしなら未分類）","reason":"日本語で30文字以内の短い理由"}'
+  ].join('\n');
+
+  const userPrompt = [
+    `【候補フォルダ一覧】\n${paths.join('\n')}`,
+    `\n【チャンネル情報】`,
+    `チャンネル名: ${channel.title || ''}`,
+    desc ? `説明欄: ${desc}` : '',
+    topWords ? `頻出単語: ${topWords}` : '',
+    titles ? `最近の動画:\n- ${titles}` : ''
+  ].filter(Boolean).join('\n');
+
+  const resp = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: mdl,
+      stream: false,
+      format: 'json',
+      options: { temperature: 0.1 },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ]
+    })
+  });
+  if (!resp.ok) {
+    return { success: false, error: `Ollama HTTP ${resp.status}` };
+  }
+  const data = await resp.json();
+  const content = String(data?.message?.content || '').trim();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(content);
+  } catch (_) {
+    const m = content.match(/\{[\s\S]*\}/);
+    if (m) {
+      try { parsed = JSON.parse(m[0]); } catch (__) {}
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { success: false, error: 'JSON応答の解析に失敗しました' };
+  }
+  return {
+    success: true,
+    folder: String(parsed.folder || '').trim(),
+    reason: String(parsed.reason || '').trim()
+  };
+}
 
 // =====================================================================
 // Google Drive (appDataFolder) 同期エンジン

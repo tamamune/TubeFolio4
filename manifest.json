@@ -39,7 +39,13 @@
     "https://*.youtube-nocookie.com/*",
     "https://www.googleapis.com/*",
     "https://sponsor.ajay.app/*",
-    "https://translate.googleapis.com/*"
+    "https://translate.googleapis.com/*",
+    "https://trends.google.com/*",
+    "https://trends.google.co.jp/*",
+    "https://news.google.com/*",
+    "https://www.bing.com/*",
+    "http://127.0.0.1:11434/*",
+    "http://localhost:11434/*"
   ],
   "background": {
     "service_worker": "background.js"

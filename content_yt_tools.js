@@ -2373,27 +2373,202 @@
     if (document.getElementById('tf-bedtime-overlay')) return;
     const video = document.querySelector('video.html5-main-video');
     if (video && !video.paused) video.pause();
+
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const startStr = settings.bedtimeStart || '23:30';
+    const endStr = settings.bedtimeEnd || '06:00';
+
     const ov = document.createElement('div');
     ov.id = 'tf-bedtime-overlay';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(10,10,14,0.92);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;color:#fff;font-family:"YouTube Sans",Roboto,Arial,sans-serif;padding:20px;';
     ov.innerHTML = `
-      <div style="max-width:420px;width:100%;background:#18181b;border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:24px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.75);">
-        <div style="font-size:32px;margin-bottom:8px;">🌙</div>
-        <h2 style="font-size:20px;font-weight:700;margin:0 0 6px;">就寝時間です</h2>
-        <p style="font-size:12px;color:#a1a1aa;margin:0 0 18px;">設定時間帯: ${escapeHtml(settings.bedtimeStart)} 〜 ${escapeHtml(settings.bedtimeEnd)}</p>
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <button type="button" id="tf-bt-sleep" style="padding:10px 14px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">就寝する</button>
-          <div style="display:flex;gap:8px;">
-            <select id="tf-bt-ext-min" style="flex:1;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:#27272a;color:#fff;font-size:12px;cursor:pointer;">
-              <option value="10">10分</option>
-              <option value="15" selected>15分</option>
-              <option value="30">30分</option>
-              <option value="60">60分</option>
-            </select>
-            <button type="button" id="tf-bt-extend" style="flex:1.4;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">延長する</button>
+      <style>
+        @keyframes tfBtProdFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes tfBtProdCardIn { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        #tf-bedtime-overlay, #tf-bedtime-overlay * { box-sizing: border-box; }
+        #tf-bedtime-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 2147483640;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          background: rgba(7, 8, 12, 0.88);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          color: #f4f4f5;
+          font-family: "YouTube Sans", Roboto, Arial, sans-serif;
+          animation: tfBtProdFadeIn 0.2s ease-out;
+        }
+        #tf-bedtime-overlay .tf-bt-card {
+          position: relative;
+          width: 100%;
+          max-width: 430px;
+          border-radius: 22px;
+          padding: 22px 22px 18px;
+          text-align: left;
+          overflow: hidden;
+          background: linear-gradient(180deg, rgba(14, 24, 21, 0.96) 0%, rgba(9, 15, 13, 0.98) 100%);
+          border: 1px solid rgba(110, 231, 183, 0.22);
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(167, 243, 208, 0.14);
+          animation: tfBtProdCardIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        #tf-bedtime-overlay .tf-bt-card::before {
+          content: "";
+          position: absolute;
+          top: -90px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 280px;
+          height: 180px;
+          background: radial-gradient(circle, rgba(52, 211, 153, 0.22) 0%, rgba(52, 211, 153, 0) 70%);
+          pointer-events: none;
+        }
+        #tf-bedtime-overlay .tf-bt-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+          margin-bottom: 18px;
+        }
+        #tf-bedtime-overlay .tf-bt-head-left {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          min-width: 0;
+        }
+        #tf-bedtime-overlay .tf-bt-icon-wrap {
+          width: 44px;
+          height: 44px;
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 9999px;
+          background: rgba(52, 211, 153, 0.14);
+          border: 1px solid rgba(110, 231, 183, 0.30);
+          color: #6ee7b7;
+          box-shadow: 0 0 24px rgba(52, 211, 153, 0.22);
+        }
+        #tf-bedtime-overlay .tf-bt-head-meta {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 0;
+        }
+        #tf-bedtime-overlay .tf-bt-title {
+          font-size: 16px;
+          font-weight: 600;
+          line-height: 1.25;
+          margin: 0;
+          color: #f4f4f5;
+        }
+        #tf-bedtime-overlay .tf-bt-range {
+          display: inline-flex;
+          align-items: center;
+          width: fit-content;
+          padding: 2px 8px;
+          border-radius: 9999px;
+          font-size: 11px;
+          background: rgba(255, 255, 255, 0.06);
+          color: #a1a1aa;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #tf-bedtime-overlay .tf-bt-time {
+          font-size: 26px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+          font-variant-numeric: tabular-nums;
+          line-height: 1;
+          flex-shrink: 0;
+          background: linear-gradient(180deg, #ffffff 0%, #6ee7b7 100%);
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+        }
+        #tf-bedtime-overlay .tf-bt-primary {
+          width: 100%;
+          padding: 11px 16px;
+          border-radius: 12px;
+          border: 1px solid rgba(167, 243, 208, 0.38);
+          background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          box-shadow: 0 8px 20px rgba(16, 185, 129, 0.32);
+          transition: filter 0.16s ease;
+        }
+        #tf-bedtime-overlay .tf-bt-primary:hover { filter: brightness(1.08); }
+        #tf-bedtime-overlay .tf-bt-divider {
+          height: 1px;
+          margin: 14px 0;
+          background: rgba(255, 255, 255, 0.08);
+        }
+        #tf-bedtime-overlay .tf-bt-ext-label {
+          font-size: 11px;
+          color: #a1a1aa;
+          margin: 0 0 8px;
+        }
+        #tf-bedtime-overlay .tf-bt-seg-row {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 6px;
+        }
+        #tf-bedtime-overlay .tf-bt-seg {
+          padding: 8px 4px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(255, 255, 255, 0.05);
+          color: #e4e4e7;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+        #tf-bedtime-overlay .tf-bt-seg:hover {
+          border-color: rgba(110, 231, 183, 0.45);
+          background: rgba(16, 185, 129, 0.22);
+          color: #ffffff;
+        }
+        #tf-bedtime-overlay .tf-bt-ghost {
+          display: block;
+          margin: 14px auto 0;
+          padding: 6px 10px;
+          border: none;
+          background: transparent;
+          color: #71717a;
+          font-size: 11px;
+          cursor: pointer;
+          transition: color 0.15s ease;
+        }
+        #tf-bedtime-overlay .tf-bt-ghost:hover { color: #d4d4d8; }
+      </style>
+      <div class="tf-bt-card" role="dialog" aria-modal="true" aria-label="就寝時間です">
+        <div class="tf-bt-header">
+          <div class="tf-bt-head-left">
+            <div class="tf-bt-icon-wrap">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+              </svg>
+            </div>
+            <div class="tf-bt-head-meta">
+              <h2 class="tf-bt-title">就寝時間です</h2>
+              <div class="tf-bt-range">${escapeHtml(startStr)} 〜 ${escapeHtml(endStr)}</div>
+            </div>
           </div>
-          <button type="button" id="tf-bt-stayup" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:transparent;color:#d4d4d8;font-size:12px;cursor:pointer;">夜更かし（今日は表示しない）</button>
+          <div class="tf-bt-time">${escapeHtml(hhmm)}</div>
         </div>
+        <button type="button" class="tf-bt-primary" id="tf-bt-sleep">就寝する</button>
+        <div class="tf-bt-divider"></div>
+        <div class="tf-bt-ext-label">延長する</div>
+        <div class="tf-bt-seg-row" role="group" aria-label="延長時間">
+          <button type="button" class="tf-bt-seg" data-bt-min="10">+10分</button>
+          <button type="button" class="tf-bt-seg" data-bt-min="15">+15分</button>
+          <button type="button" class="tf-bt-seg" data-bt-min="30">+30分</button>
+          <button type="button" class="tf-bt-seg" data-bt-min="60">+60分</button>
+        </div>
+        <button type="button" class="tf-bt-ghost" id="tf-bt-stayup">夜更かし（今日は表示しない）</button>
       </div>
     `;
     ov.querySelector('#tf-bt-sleep').addEventListener('click', () => {
@@ -2402,14 +2577,16 @@
       chrome.runtime.sendMessage({ action: 'CLOSE_CURRENT_TAB' }, () => { void chrome.runtime.lastError; });
       ov.remove();
     });
-    ov.querySelector('#tf-bt-extend').addEventListener('click', () => {
-      const mins = Math.max(1, Number(ov.querySelector('#tf-bt-ext-min').value) || 15);
-      uiSettings.bedtimeSnoozeUntil = Date.now() + mins * 60 * 1000;
-      saveUiSettings();
-      ov.remove();
-      const v = document.querySelector('video.html5-main-video');
-      if (v) v.play().catch(() => {});
-      showYtToast(`就寝時間を ${mins} 分延長しました`);
+    ov.querySelectorAll('[data-bt-min]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mins = Math.max(1, Number(btn.getAttribute('data-bt-min')) || 15);
+        uiSettings.bedtimeSnoozeUntil = Date.now() + mins * 60 * 1000;
+        saveUiSettings();
+        ov.remove();
+        const v = document.querySelector('video.html5-main-video');
+        if (v) v.play().catch(() => {});
+        showYtToast(`就寝時間を ${mins} 分延長しました`);
+      });
     });
     ov.querySelector('#tf-bt-stayup').addEventListener('click', () => {
       uiSettings.bedtimeStayUpKey = sessionKey;

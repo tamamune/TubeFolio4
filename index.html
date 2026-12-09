@@ -240,6 +240,7 @@
     html.dark #notificationPanel > div:first-child {
       border-color: #27272A !important;
     }
+    html.dark #notificationPanel [data-notif-history-id]:hover,
     html.dark #notificationPanel .p-1\.5:hover {
       background-color: #27272A !important;
     }
@@ -591,6 +592,317 @@
     .tf-thin-scroll:hover::-webkit-scrollbar-thumb {
       background: rgba(120, 113, 108, 0.5);
     }
+
+    /* 就寝UIデザインテスト用オーバーレイ */
+    @keyframes tfBtFadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes tfBtCardIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes tfBtRipple {
+      0%, 100% { transform: scale(1); opacity: 0.38; }
+      50% { transform: scale(1.14); opacity: 0.14; }
+    }
+    .tf-bt-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483640;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(7, 8, 12, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      animation: tfBtFadeIn 0.2s ease-out;
+    }
+    .tf-bt-switcher {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 18px;
+      padding: 6px;
+      border-radius: 9999px;
+      background: rgba(24, 24, 27, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .tf-bt-switch-btn {
+      padding: 6px 12px;
+      border-radius: 9999px;
+      border: none;
+      background: transparent;
+      color: #a1a1aa;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tf-bt-switch-btn:hover {
+      color: #f4f4f5;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .tf-bt-switch-btn.is-active {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+    .tf-bt-close-btn {
+      padding: 6px 11px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: transparent;
+      color: #a1a1aa;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tf-bt-close-btn:hover {
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+    .tf-bt-card {
+      position: relative;
+      width: 100%;
+      max-width: 430px;
+      border-radius: 22px;
+      padding: 22px 22px 18px;
+      text-align: left;
+      overflow: hidden;
+      animation: tfBtCardIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .tf-bt-card.variant-a {
+      background: linear-gradient(180deg, rgba(20, 22, 34, 0.96) 0%, rgba(12, 13, 20, 0.98) 100%);
+      border: 1px solid rgba(110, 231, 183, 0.22);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    .tf-bt-card.variant-a::before {
+      content: "";
+      position: absolute;
+      top: -90px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 280px;
+      height: 180px;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.22) 0%, rgba(52, 211, 153, 0) 70%);
+      pointer-events: none;
+    }
+    .tf-bt-card.variant-b {
+      background: linear-gradient(180deg, #171411 0%, #110f0d 100%);
+      border: 1px solid rgba(245, 158, 11, 0.2);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(251, 191, 36, 0.08);
+    }
+    .tf-bt-card.variant-b::before {
+      content: "";
+      position: absolute;
+      top: -85px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 260px;
+      height: 170px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.14) 0%, rgba(245, 158, 11, 0) 72%);
+      pointer-events: none;
+    }
+    .tf-bt-card.variant-c {
+      background: rgba(20, 20, 22, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .tf-bt-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .tf-bt-head-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .tf-bt-head-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .tf-bt-icon-wrap {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      margin: 0;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+    }
+    .variant-a .tf-bt-icon-wrap {
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(110, 231, 183, 0.30);
+      color: #6ee7b7;
+      box-shadow: 0 0 24px rgba(52, 211, 153, 0.22);
+    }
+    .variant-b .tf-bt-icon-wrap {
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.24);
+      color: #fcd34d;
+    }
+    .variant-c .tf-bt-icon-wrap {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #f4f4f5;
+    }
+    .tf-bt-ripple {
+      position: absolute;
+      inset: -5px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      animation: tfBtRipple 3.6s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .tf-bt-ripple.r2 {
+      inset: -10px;
+      border-color: rgba(255, 255, 255, 0.1);
+      animation-delay: 0.9s;
+    }
+    .tf-bt-time {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      margin: 0;
+      flex-shrink: 0;
+    }
+    .variant-a .tf-bt-time {
+      background: linear-gradient(180deg, #ffffff 0%, #6ee7b7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .variant-b .tf-bt-time { color: #fef3c7; }
+    .variant-c .tf-bt-time { color: #ffffff; }
+    .tf-bt-title {
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.25;
+      margin: 0;
+      color: #f4f4f5;
+    }
+    .tf-bt-range {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-size: 11px;
+      margin: 0;
+    }
+    .variant-a .tf-bt-range {
+      background: rgba(255, 255, 255, 0.06);
+      color: #a1a1aa;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .variant-b .tf-bt-range {
+      background: rgba(245, 158, 11, 0.08);
+      color: #d6c3a5;
+      border: 1px solid rgba(245, 158, 11, 0.14);
+    }
+    .variant-c .tf-bt-range {
+      background: rgba(255, 255, 255, 0.05);
+      color: #a1a1aa;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .tf-bt-primary {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .variant-a .tf-bt-primary {
+      border: 1px solid rgba(167, 243, 208, 0.38);
+      background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+      color: #ffffff;
+      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.32);
+    }
+    .variant-a .tf-bt-primary:hover { filter: brightness(1.08); }
+    .variant-b .tf-bt-primary {
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
+    }
+    .variant-b .tf-bt-primary:hover { background: rgba(245, 158, 11, 0.24); }
+    .variant-c .tf-bt-primary {
+      border: none;
+      background: #f4f4f5;
+      color: #18181b;
+    }
+    .variant-c .tf-bt-primary:hover { background: #ffffff; }
+    .tf-bt-divider {
+      height: 1px;
+      margin: 14px 0;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .tf-bt-seg-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .tf-bt-seg {
+      padding: 7px 4px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.04);
+      color: #a1a1aa;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tf-bt-seg:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
+    .variant-a .tf-bt-seg.is-active {
+      border-color: rgba(110, 231, 183, 0.45);
+      background: rgba(16, 185, 129, 0.22);
+      color: #a7f3d0;
+    }
+    .variant-b .tf-bt-seg.is-active {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
+    }
+    .variant-c .tf-bt-seg.is-active {
+      border-color: rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+    .tf-bt-ext-label {
+      font-size: 11px;
+      color: #a1a1aa;
+      margin-bottom: 8px;
+      text-align: left;
+    }
+    .tf-bt-ghost {
+      display: block;
+      margin: 12px auto 0;
+      padding: 6px 10px;
+      border: none;
+      background: transparent;
+      color: #71717a;
+      font-size: 11px;
+      cursor: pointer;
+      transition: color 0.15s ease;
+    }
+    .tf-bt-ghost:hover { color: #d4d4d8; }
   </style>
 </head>
 <body class="bg-lenval-base dark:bg-[#0E0E10] text-lenval-dark dark:text-stone-100 transition-colors duration-300 font-sans antialiased min-h-[220vh]">
@@ -736,24 +1048,7 @@
             <!-- 区切り線 -->
             <div class="my-1 border-t border-stone-100 dark:border-stone-800"></div>
 
-            <!-- 3. アカウント設定 & Google Drive 同期 (統合モーダル起動) -->
-            <button id="menuAccountSettingBtn" class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
-              <div class="flex items-center gap-3 min-w-0 flex-1">
-                <span class="flex items-center justify-center text-stone-600 dark:text-stone-400 group-hover/item:text-black dark:group-hover/item:white transition-colors flex-shrink-0">
-                  <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
-                  </svg>
-                </span>
-                <span class="whitespace-nowrap">アカウント</span>
-              </div>
-              <div class="flex items-center gap-1 flex-shrink-0">
-                <span id="menuAuthStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap">未連携</span>
-                <span id="menuDriveStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap" title="Google Drive 同期状態">Drive未</span>
-              </div>
-            </button>
-
-            <!-- 4. テストメニュー（ダミー切替 / 通知テストを統合） -->
+<!-- 4. テストメニュー（ダミー切替 / 通知テストを統合） -->
             <div class="space-y-1">
               <button id="menuTestGroupBtn" type="button" class="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors group/item text-left focus:outline-none cursor-pointer text-stone-800 dark:text-stone-100">
                 <div class="flex items-center gap-3 min-w-0">
@@ -788,6 +1083,10 @@
                   <span class="whitespace-nowrap">登録chフィード</span>
                   <span class="text-[9px] text-stone-400 font-mono">YT</span>
                 </button>
+                <button id="menuTestBedtimeBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-normal hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-left focus:outline-none cursor-pointer text-stone-700 dark:text-stone-200">
+                  <span class="whitespace-nowrap">就寝UIテスト</span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-mono font-medium whitespace-nowrap">3案</span>
+                </button>
               </div>
             </div>
           </div>
@@ -821,29 +1120,76 @@
               検索
             </button>
             <!-- 検索ボタン マウスオーバーメニュー -->
-            <div id="toolbarSearchMenu" class="hidden absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#1C1C1E] rounded-2xl border border-lenval-border dark:border-stone-700 shadow-2xl p-3.5 space-y-3 z-50 text-left text-xs text-lenval-dark dark:text-stone-100">
+            <div id="toolbarSearchMenu" class="hidden absolute right-0 top-full mt-2 w-[360px] max-w-[calc(100vw-24px)] bg-white/95 dark:bg-[#101513]/95 backdrop-blur-xl rounded-2xl border border-lenval-border dark:border-emerald-400/15 shadow-2xl p-3.5 space-y-3 z-50 text-left text-xs text-lenval-dark dark:text-stone-100">
               <div class="space-y-1.5">
                 <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">検索の対象</span>
-                <div class="grid grid-cols-3 gap-1">
-                  <button type="button" data-search-scope="all" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-lenval-dark text-white dark:bg-stone-100 dark:text-stone-900 border-transparent cursor-pointer transition-colors">すべて</button>
-                  <button type="button" data-search-scope="subscribed" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">登録チャンネル</button>
-                  <button type="button" data-search-scope="unsubscribed" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">未登録チャンネル</button>
+                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-100/90 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.07]">
+                  <button type="button" data-search-scope="all" class="px-1.5 py-1 rounded-lg border text-[10px] whitespace-nowrap font-medium bg-lenval-dark text-white dark:bg-stone-100 dark:text-stone-900 border-transparent cursor-pointer transition-colors">すべて</button>
+                  <button type="button" data-search-scope="subscribed" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] whitespace-nowrap hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">登録チャンネル</button>
+                  <button type="button" data-search-scope="unsubscribed" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] whitespace-nowrap hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer transition-colors">未登録チャンネル</button>
                 </div>
               </div>
               <div class="space-y-1.5 pt-2 border-t border-lenval-border/60 dark:border-stone-800">
                 <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">動画の対象</span>
-                <div class="grid grid-cols-3 gap-1">
-                  <button type="button" data-search-vtype="video" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">動画</button>
-                  <button type="button" data-search-vtype="short" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">ショート</button>
-                  <button type="button" data-search-vtype="live" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-blue-600 text-white border-blue-600 cursor-pointer transition-colors">Live配信</button>
+                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-100/90 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.07]">
+                  <button type="button" data-search-vtype="video" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-emerald-600 text-white border-emerald-600 cursor-pointer transition-colors">動画</button>
+                  <button type="button" data-search-vtype="short" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-emerald-600 text-white border-emerald-600 cursor-pointer transition-colors">ショート</button>
+                  <button type="button" data-search-vtype="live" class="px-2 py-1.5 rounded-lg border text-[11px] font-medium bg-emerald-600 text-white border-emerald-600 cursor-pointer transition-colors">Live配信</button>
                 </div>
               </div>
               <div class="space-y-1.5 pt-2 border-t border-lenval-border/60 dark:border-stone-800">
                 <span class="block text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">タグ検索</span>
-                <div class="grid grid-cols-3 gap-1">
+                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-100/90 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.07]">
                   <button type="button" data-search-tag-count="2" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">2個</button>
                   <button type="button" data-search-tag-count="3" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">3個</button>
                   <button type="button" data-search-tag-count="4" class="px-2 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-amber-500/15 hover:border-amber-500/40 text-[11px] font-medium cursor-pointer transition-colors">4個</button>
+                </div>
+              </div>
+              <!-- Google 急上昇ワード -->
+              <div class="space-y-2 pt-2.5 border-t border-lenval-border/60 dark:border-stone-800">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">Google 急上昇ワード</span>
+                    <span id="toolbarTrendsCount" class="text-[10px] font-mono text-lenval-muted dark:text-stone-500"></span>
+                  </div>
+                  <button id="toolbarTrendsRefreshBtn" type="button" class="px-2 py-0.5 rounded-md border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] text-lenval-muted dark:text-stone-300 cursor-pointer transition-colors" title="急上昇ワードを再取得">更新</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <div class="grid grid-cols-4 gap-1 flex-1 p-1 rounded-xl bg-stone-100/90 dark:bg-white/[0.04] border border-stone-200/70 dark:border-white/[0.07]" role="group" aria-label="過去時間">
+                    <button type="button" data-trends-hours="4" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] font-medium cursor-pointer transition-colors">4時間</button>
+                    <button type="button" data-trends-hours="24" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] font-medium cursor-pointer transition-colors">24時間</button>
+                    <button type="button" data-trends-hours="48" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] font-medium cursor-pointer transition-colors">48時間</button>
+                    <button type="button" data-trends-hours="168" class="px-1.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[10px] font-medium cursor-pointer transition-colors">7日間</button>
+                  </div>
+                  <select id="toolbarTrendsCategorySelect" aria-label="カテゴリ" class="w-28 px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-[10px] text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-emerald-500 cursor-pointer">
+                    <option value="0">すべて</option>
+                    <option value="4">エンタメ</option>
+                    <option value="17">スポーツ</option>
+                    <option value="3">ビジネス・金融</option>
+                    <option value="18">テクノロジー</option>
+                    <option value="6">ゲーム</option>
+                    <option value="14">政治</option>
+                    <option value="10">事件・行政</option>
+                    <option value="5">グルメ</option>
+                    <option value="15">科学</option>
+                    <option value="20">天気・気候</option>
+                    <option value="1">自動車</option>
+                    <option value="19">旅行・交通</option>
+                    <option value="16">ショッピング</option>
+                    <option value="7">健康・医療</option>
+                    <option value="2">美容・ファッション</option>
+                    <option value="11">その他</option>
+                  </select>
+                </div>
+                <div class="flex items-center justify-between gap-1 text-[9px] text-lenval-muted dark:text-stone-400 px-0.5">
+                  <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>5万+</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span>1万+</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>5千+</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>1千+</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>500↓</span>
+                </div>
+                <div id="toolbarTrendsList" class="max-h-56 overflow-y-auto tf-thin-scroll flex flex-wrap gap-1.5 pt-0.5 pr-0.5">
+                  <span class="text-[11px] text-lenval-muted dark:text-stone-400">読み込み中...</span>
                 </div>
               </div>
             </div>
@@ -867,7 +1213,7 @@
           </button>
 
           <!-- 通知ドロップダウンパネル -->
-          <div id="notificationPanel" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#1C1C1E] rounded-xl shadow-xl border border-lenval-border dark:border-stone-700 p-3 space-y-2 z-50 text-lenval-dark dark:text-stone-100">
+          <div id="notificationPanel" class="hidden absolute right-0 mt-2 w-[92vw] sm:w-[540px] md:w-[600px] max-w-[calc(100vw-1.5rem)] bg-white dark:bg-[#1C1C1E] rounded-xl shadow-xl border border-lenval-border dark:border-stone-700 p-3 space-y-2 z-50 text-lenval-dark dark:text-stone-100">
             <div class="flex items-center justify-between pb-1.5 border-b border-lenval-border/60 dark:border-stone-800 gap-2">
               <div class="flex items-center gap-2">
                 <span class="text-[11px] uppercase tracking-wider font-semibold">通知履歴</span>
@@ -878,7 +1224,7 @@
                 <button id="notificationClearBtn" type="button" class="text-red-500/80 hover:text-red-600 dark:text-red-400 cursor-pointer">クリア</button>
               </div>
             </div>
-            <div id="notificationHistoryList" class="max-h-[380px] overflow-y-auto space-y-1.5 text-xs">
+            <div id="notificationHistoryList" class="max-h-[460px] pr-1 overflow-y-auto space-y-1.5 text-xs">
               <p class="py-6 text-center text-[11px] text-lenval-muted dark:text-stone-400">通知履歴はまだありません</p>
             </div>
           </div>
@@ -930,9 +1276,9 @@
     <!-- 【メイン 1】 グリッド一覧 (YouTube本家風: 動画→ショート→動画)   -->
     <!-- ============================================================= -->
     <!-- 検索・日付別登録チャンネルステータスバー -->
-    <div id="homeSearchStatusBar" class="hidden flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs">
-      <span id="homeSearchStatusText" class="font-medium text-blue-800 dark:text-blue-200"></span>
-      <button id="homeSearchResetBtn" type="button" class="px-3 py-1 rounded-lg border border-blue-500/40 hover:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-medium cursor-pointer transition-colors">ホームに戻る</button>
+    <div id="homeSearchStatusBar" class="hidden flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20 text-xs">
+      <span id="homeSearchStatusText" class="font-medium text-emerald-800 dark:text-emerald-200"></span>
+      <button id="homeSearchResetBtn" type="button" class="px-3 py-1 rounded-lg border border-emerald-500/40 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-medium cursor-pointer transition-colors">ホームに戻る</button>
     </div>
 
     <div id="viewCinematic" class="home-view-container space-y-3">
@@ -1052,7 +1398,7 @@
     <div id="viewPlaylist" class="hidden !mt-0 space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-lenval-border/70 dark:border-stone-800/80">
         <div class="flex items-center gap-3 min-w-0">
-          <span class="w-9 h-9 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
+          <span class="w-9 h-9 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
             <i data-lucide="list-video" class="w-5 h-5"></i>
           </span>
           <div class="min-w-0">
@@ -1129,7 +1475,7 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <button id="folderPlayAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer"><i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>すべて再生</span></button>
+              <button id="folderPlayAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer"><i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i><span>すべて再生</span></button>
               <button id="folderChannelsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer"><i data-lucide="users" class="w-3.5 h-3.5"></i><span id="folderChannelsBtnLabel">0 チャンネル</span></button>
               <button id="folderRefreshBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>更新</span></button>
               <button id="folderEditBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer"><i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>編集</span></button>
@@ -1172,121 +1518,107 @@
         </div>
       </section>
 
-      <section id="folderManageView" class="hidden min-w-0 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-semibold">フォルダ管理</h2>
-            <p class="text-xs text-lenval-muted dark:text-stone-400">チャンネルを左のフォルダへドラッグ＆ドロップして分類できます</p>
+      <section id="folderManageView" class="hidden min-w-0 space-y-2.5">
+        <!-- ヘッダー + タブ + データ取得ツールを1行に集約 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-base font-semibold leading-tight">フォルダ管理</h2>
+            <div id="manageWorkspaceTabs" class="flex items-center gap-1 p-0.5 rounded-xl border border-lenval-border dark:border-stone-800 bg-lenval-surface/60 dark:bg-stone-900/60 text-xs">
+              <button type="button" data-manage-workspace-tab="channels" class="px-3 py-1 rounded-lg bg-emerald-600 text-white font-medium cursor-pointer transition-colors">チャンネル・振り分け</button>
+              <button type="button" data-manage-workspace-tab="assist-config" class="px-3 py-1 rounded-lg text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-100 font-medium cursor-pointer transition-colors">登録補助設定</button>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span id="manageInsightsProgress" class="hidden text-[11px] font-mono text-blue-600 dark:text-blue-400"></span>
-            <button id="manageFetchInsightsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="動画・ショート・LIVE配信の最新日と説明欄を取得">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span id="manageInsightsProgress" class="hidden text-[11px] font-mono text-emerald-600 dark:text-emerald-400"></span>
+            <button id="manageFetchInsightsBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] cursor-pointer" title="動画・ショート・LIVE配信の最新日と説明欄を取得">
               <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
-              <span>最新日を取得</span>
+              <span>最新日</span>
             </button>
-            <button id="manageFetchMissingInsightsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="最新日が未取得のチャンネルのみ取得">
+            <button id="manageFetchMissingInsightsBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] cursor-pointer" title="最新日が未取得のチャンネルのみ取得">
               <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
-              <span>未取得を取得</span>
+              <span>未取得</span>
             </button>
-            <button id="manageHoverSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer" title="チャンネルホバー時のプレビュー設定">
-              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-              <span>ホバー表示設定</span>
-            </button>
-            <button id="manageChannelReloadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-xs cursor-pointer">
+            <button id="manageChannelReloadBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] cursor-pointer" title="登録チャンネルを再取得">
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-              <span>登録チャンネルを再取得</span>
+              <span>ch再取得</span>
             </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] text-xs">
-          <div class="flex flex-wrap items-center gap-3 flex-1 min-w-[220px]">
-            <div class="relative flex-1 min-w-[180px] max-w-xs">
-              <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="manageChannelSearch" type="text" placeholder="チャンネルを検索..." class="w-full pl-8 pr-3 py-1.5 bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500">
+        <!-- パネル1: チャンネル一覧・自動振り分け統合ビュー -->
+        <div id="manageWorkspacePanelChannels" class="space-y-2.5">
+        <!-- コンパクト統合ツールバー -->
+        <div class="p-2.5 rounded-xl border border-lenval-border dark:border-stone-800 bg-white dark:bg-[#161618] text-xs space-y-2">
+          <!-- 1行目: タブ・検索・期間・並び替え -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-1" role="tablist">
+                <button type="button" data-manage-unified-filter="all" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-medium cursor-pointer">すべて</button>
+                <button type="button" data-manage-unified-filter="candidates" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] cursor-pointer hover:bg-lenval-surface dark:hover:bg-stone-800">候補</button>
+                <button type="button" data-manage-unified-filter="unassigned" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] cursor-pointer hover:bg-lenval-surface dark:hover:bg-stone-800">未分類</button>
+                <button type="button" data-manage-unified-filter="low" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] cursor-pointer hover:bg-lenval-surface dark:hover:bg-stone-800">低スコア</button>
+                <button type="button" data-manage-unified-filter="locked" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] cursor-pointer hover:bg-lenval-surface dark:hover:bg-stone-800">🔒</button>
+              </div>
+              <div class="relative w-36 sm:w-44">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="manageChannelSearch" type="text" placeholder="検索..." class="w-full pl-7 pr-2 py-1 bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-emerald-500 text-[11px]">
+              </div>
+              <span id="manageActiveFilterChip" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-800 text-lenval-dark dark:text-stone-100 text-[10px] font-medium"></span>
             </div>
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-[11px] text-lenval-muted dark:text-stone-400">フォルダでフィルタリング</span>
-              <select id="manageFolderFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"></select>
-              <span id="manageActiveFilterChip" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-200 dark:bg-stone-800 text-lenval-dark dark:text-stone-100 text-[11px] font-medium"></span>
-            </div>
-            <div class="flex items-center gap-2 flex-wrap border-l border-lenval-border/70 dark:border-stone-800 pl-3">
-              <span class="text-[11px] text-lenval-muted dark:text-stone-400">期間でフィルタリング</span>
-              <select id="managePeriodTargetSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1.5 text-xs focus:outline-none cursor-pointer" title="期間の判定対象">
-                <option value="overall">全体最新</option>
+            <div class="flex flex-wrap items-center gap-1">
+              <select id="managePeriodTargetSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-1.5 py-1 text-[11px] focus:outline-none cursor-pointer" title="期間の判定対象">
+                <option value="overall">全体</option>
                 <option value="video">動画</option>
-                <option value="short">ショート</option>
+                <option value="short">Short</option>
                 <option value="live">LIVE</option>
               </select>
-              <select id="managePeriodFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer" title="期間">
-                <option value="all">すべて</option>
-                <option value="3d">3日以内</option>
-                <option value="7d">1週間以内</option>
-                <option value="30d">1カ月以内</option>
-                <option value="90d">3カ月以内</option>
-                <option value="180d">6カ月以内</option>
-                <option value="365d">1年以内</option>
-                <option value="over365d">1年以上</option>
+              <select id="managePeriodFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-1.5 py-1 text-[11px] focus:outline-none cursor-pointer" title="期間">
+                <option value="all">全期間</option>
+                <option value="3d">3日</option>
+                <option value="7d">1週</option>
+                <option value="30d">1ヶ月</option>
+                <option value="90d">3ヶ月</option>
+                <option value="180d">6ヶ月</option>
+                <option value="365d">1年</option>
+                <option value="over365d">1年超</option>
               </select>
+              <select id="manageSortUnifiedSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-1.5 py-1 text-[11px] focus:outline-none cursor-pointer" title="並び替え項目">
+                <option value="title">名前</option>
+                <option value="score">スコア</option>
+                <option value="video">動画日</option>
+                <option value="short">Short日</option>
+                <option value="live">LIVE日</option>
+              </select>
+              <button id="manageSortDirBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-lenval-surface dark:bg-stone-900 hover:bg-stone-200/70 dark:hover:bg-stone-800 text-[11px] font-semibold cursor-pointer" title="昇順・降順を切り替え">↑</button>
             </div>
           </div>
-          <button id="manageAssistScanBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-medium cursor-pointer flex-shrink-0" title="キーワードに一致するチャンネルのフォルダ移行を提案">
-            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
-            <span>登録補助</span>
-          </button>
+          <!-- 2行目: 自動振り分け & AI判定 -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-lenval-border/50 dark:border-stone-800/70">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="manageAssistProgress" class="text-[11px] font-mono text-emerald-700 dark:text-emerald-300"></span>
+              <div id="manageAssistSummary" class="text-[11px] text-lenval-muted dark:text-stone-400"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="manageAssistRescanBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium cursor-pointer">
+                <i data-lucide="wand-2" class="w-3 h-3"></i>
+                <span>スキャン</span>
+              </button>
+              <button id="manageAssistApplyAllBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer">すべて適用</button>
+              <span class="h-4 w-px bg-lenval-border dark:bg-stone-700 mx-0.5"></span>
+              <select id="manageLlmModelSelect" class="max-w-[140px] bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer" title="ローカルLLMモデル">
+                <option value="">Ollama未接続</option>
+              </select>
+              <button id="manageLlmBatchBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium cursor-pointer" title="低スコア・未分類チャンネルをローカルLLMで一括判定">✨ AI判定</button>
+            </div>
+          </div>
         </div>
-
-        <div id="manageHoverSettingsPanel" class="hidden flex flex-wrap items-center gap-4 p-3 rounded-xl border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs">
-          <span class="font-medium text-blue-700 dark:text-blue-300">ホバープレビュー設定:</span>
-          <label class="inline-flex items-center gap-2">
-            <span class="text-lenval-muted dark:text-stone-400">表示する項目</span>
-            <select id="hoverPreviewCategorySelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none cursor-pointer">
-              <option value="video">動画</option>
-              <option value="short">ショート</option>
-              <option value="live">LIVE配信</option>
-              <option value="featured">おすすめ動画</option>
-            </select>
-          </label>
-          <label class="inline-flex items-center gap-2">
-            <span class="text-lenval-muted dark:text-stone-400">表示する件数</span>
-            <select id="hoverPreviewCountSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none cursor-pointer">
-              <option value="1">1件</option>
-              <option value="2">2件</option>
-              <option value="3">3件</option>
-              <option value="4">4件</option>
-              <option value="5">5件</option>
-              <option value="6">6件</option>
-            </select>
-          </label>
-        </div>
-
-        <div id="manageBulkBar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-blue-500/40 bg-blue-500/10 text-xs">
+        <div id="manageBulkBar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs">
           <span class="font-medium"><span id="manageBulkCount">0</span> チャンネル選択中</span>
           <div class="flex flex-wrap items-center gap-2">
             <select id="manageBulkFolderSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs focus:outline-none cursor-pointer"></select>
-            <button id="manageBulkAddBtn" type="button" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">フォルダに追加</button>
+            <button id="manageBulkAddBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer">フォルダに追加</button>
             <button id="manageBulkClearBtn" type="button" class="px-3 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">選択解除</button>
           </div>
-        </div>
-
-        <!-- 登録補助スキャン結果パネル -->
-        <div id="manageAssistResultPanel" class="hidden p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20 space-y-3 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <i data-lucide="wand-2" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i>
-              <span class="font-semibold text-emerald-800 dark:text-emerald-200">登録補助スキャン結果</span>
-              <span id="manageAssistProgress" class="text-[11px] font-mono text-emerald-700 dark:text-emerald-300"></span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="manageAssistScopeSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer">
-                <option value="unassigned">未分類チャンネルのみ</option>
-                <option value="all">全チャンネル</option>
-              </select>
-              <button id="manageAssistApplyAllBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer">すべて一括追加</button>
-              <button id="manageAssistCloseBtn" type="button" class="px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">閉じる</button>
-            </div>
-          </div>
-          <div id="manageAssistResultList" class="max-h-[320px] overflow-y-auto space-y-1.5"></div>
         </div>
 
         <div class="border border-lenval-border dark:border-stone-800 rounded-xl overflow-hidden bg-white dark:bg-[#161618]">
@@ -1294,33 +1626,14 @@
             <table class="w-full text-left text-xs">
               <thead class="bg-lenval-surface dark:bg-stone-900 border-b border-lenval-border dark:border-stone-800 text-[11px] text-lenval-muted dark:text-stone-400">
                 <tr>
-                  <th class="py-2.5 px-3 w-16"><input id="manageSelectAllCb" type="checkbox" class="cursor-pointer" title="表示中をすべて選択"></th>
+                  <th class="py-2.5 px-3 w-14"><input id="manageSelectAllCb" type="checkbox" class="cursor-pointer" title="表示中をすべて選択"></th>
                   <th class="py-2.5 px-3">
                     <button id="manageSortChannelBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
-                      <span>チャンネル</span>
+                      <span>チャンネル / 所属・振り分け / 上位単語</span>
                       <span id="manageSortArrow">↑</span>
                     </button>
                   </th>
-                  <th class="py-2.5 px-2 w-12 text-center whitespace-nowrap" title="10分毎に新着動画を通知">通知</th>
-                  <th class="py-2.5 px-3">所属フォルダ</th>
-                  <th class="py-2.5 px-3 whitespace-nowrap">
-                    <button id="manageSortVideoBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
-                      <span>動画 最新日</span>
-                      <span id="manageSortVideoArrow"></span>
-                    </button>
-                  </th>
-                  <th class="py-2.5 px-3 whitespace-nowrap">
-                    <button id="manageSortShortBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
-                      <span>ショート 最新日</span>
-                      <span id="manageSortShortArrow"></span>
-                    </button>
-                  </th>
-                  <th class="py-2.5 px-3 whitespace-nowrap">
-                    <button id="manageSortLiveBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
-                      <span>LIVE 最新日</span>
-                      <span id="manageSortLiveArrow"></span>
-                    </button>
-                  </th>
+                  <th class="py-2.5 px-3 w-44 whitespace-nowrap">最新日（動画 / ショート / LIVE）</th>
                 </tr>
               </thead>
               <tbody id="manageChannelTableBody" class="divide-y divide-lenval-border/60 dark:divide-stone-800/80"></tbody>
@@ -1341,6 +1654,47 @@
               <button id="managePrevPageBtn" type="button" class="w-7 h-7 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 disabled:opacity-30 flex items-center justify-center cursor-pointer" title="前のページ"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
               <button id="manageNextPageBtn" type="button" class="w-7 h-7 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 disabled:opacity-30 flex items-center justify-center cursor-pointer" title="次のページ"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
             </div>
+          </div>
+        </div>
+        </div><!-- /#manageWorkspacePanelChannels -->
+
+        <!-- パネル2: 登録補助設定（環境設定と同期） -->
+        <div id="manageWorkspacePanelAssistConfig" class="hidden space-y-4">
+          <div class="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <div class="font-semibold text-emerald-800 dark:text-emerald-200">自動振り分けデータ（初期辞書・特徴語）</div>
+                <div id="manageAssistImportStatus" class="text-[11px] text-lenval-muted dark:text-stone-400">同梱データ（data/）または JSON/CSV を読み込んで自動振り分けに利用できます</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="manageAssistImportBundledBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer transition-colors">初期データを読込</button>
+                <button id="manageAssistImportFilesBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium cursor-pointer transition-colors">ファイル選択</button>
+                <input id="manageAssistImportFileInput" type="file" multiple accept=".json,.csv" class="hidden">
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/20">
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input id="manageAssistAutoLockToggle" type="checkbox" class="cursor-pointer accent-emerald-600">
+                <span class="text-[11px] text-lenval-dark dark:text-stone-200">手動でフォルダ移動したら自動固定（🔒）</span>
+              </label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] text-lenval-muted dark:text-stone-400">Ollama URL:</span>
+                <input id="manageLlmEndpointInput" type="text" value="http://127.0.0.1:11434" class="w-40 px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-[11px] font-mono focus:outline-none focus:border-emerald-500">
+                <button id="manageLlmRefreshBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] cursor-pointer">モデル再読込</button>
+                <button id="manageAssistUnlockAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/40 text-[10px] text-lenval-muted dark:text-stone-400 cursor-pointer transition-colors">全固定を解除</button>
+              </div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ別キーワード設定</span>
+              <div class="flex items-center gap-1.5">
+                <input id="manageAssistKwSearchInput" type="text" placeholder="フォルダ名・キーワードで絞り込み..." class="w-44 sm:w-56 px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-[11px] focus:outline-none focus:border-emerald-500">
+                <button id="manageAssistExpandAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全展開</button>
+                <button id="manageAssistCollapseAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全折畳</button>
+              </div>
+            </div>
+            <div id="manageAssistFolderList" class="space-y-2 pb-8"></div>
           </div>
         </div>
       </section>
@@ -1392,8 +1746,8 @@
         <button type="button" data-settings-tab="general" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-xs cursor-pointer transition-colors">一般設定</button>
         <button type="button" data-settings-tab="notify" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">通知設定</button>
         <button type="button" data-settings-tab="tags" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">タグ検索</button>
-        <button type="button" data-settings-tab="assist" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">登録補助</button>
         <button type="button" data-settings-tab="logs" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">ログ検索</button>
+        <button type="button" data-settings-tab="account" class="settings-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">アカウント</button>
       </div>
 
       <!-- 本体 -->
@@ -1448,15 +1802,15 @@
             </div>
             <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
               <input id="settingsThumbPreviewToggle" type="checkbox" class="sr-only peer" checked>
-              <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
             </label>
           </div>
           <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-lenval-dark dark:text-stone-100">プレビュー再生 UI サイズ</span>
-              <span id="settingsThumbPreviewUiScaleLabel" class="text-[11px] font-mono font-semibold text-blue-600 dark:text-blue-400">70%</span>
+              <span id="settingsThumbPreviewUiScaleLabel" class="text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">70%</span>
             </div>
-            <input id="settingsThumbPreviewUiScale" type="range" min="0.01" max="120" step="0.01" value="70" class="w-full accent-blue-600 cursor-pointer">
+            <input id="settingsThumbPreviewUiScale" type="range" style="accent-color:#10b981;" min="0.01" max="120" step="0.01" value="70" class="w-full accent-blue-600 cursor-pointer">
             <div class="flex items-center justify-between gap-1.5">
               <button type="button" data-preview-scale-preset="0.01" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">0.01%</button>
               <button type="button" data-preview-scale-preset="30" class="flex-1 py-1 rounded-md border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[10px] font-mono cursor-pointer">30%</button>
@@ -1476,7 +1830,7 @@
             <label for="settingsQuickSavePlaylistSelect" class="block text-[11px] font-medium text-lenval-dark dark:text-stone-200">保存先の再生リスト</label>
             <select
               id="settingsQuickSavePlaylistSelect"
-              class="w-full px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 cursor-pointer"
+              class="w-full px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer"
             >
               <option value="WL">後で見る (デフォルト)</option>
             </select>
@@ -1496,7 +1850,7 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtAdFastForwardToggle" type="checkbox" class="sr-only peer" checked>
-                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
             <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
@@ -1506,7 +1860,7 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtSponsorBlockToggle" type="checkbox" class="sr-only peer" checked>
-                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
             <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
@@ -1516,7 +1870,7 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtAutoSubtitleToggle" type="checkbox" class="sr-only peer" checked>
-                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
             <div class="flex items-center justify-between gap-4 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
@@ -1526,7 +1880,7 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtCloseChapterOnSelectToggle" type="checkbox" class="sr-only peer">
-                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
             <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
@@ -1537,7 +1891,7 @@
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                   <input id="settingsYtPipEnabledToggle" type="checkbox" class="sr-only peer" checked>
-                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
                 </label>
               </div>
               <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
@@ -1559,7 +1913,7 @@
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                   <input id="settingsYtEndScreenEnabledToggle" type="checkbox" class="sr-only peer" checked>
-                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
                 </label>
               </div>
               <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
@@ -1582,7 +1936,7 @@
               </div>
               <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input id="settingsYtThumbQuickSaveToggle" type="checkbox" class="sr-only peer" checked>
-                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
             <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
@@ -1593,7 +1947,7 @@
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                   <input id="settingsYtBedtimeEnabledToggle" type="checkbox" class="sr-only peer">
-                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
                 </label>
               </div>
               <div class="flex items-center justify-between gap-3 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
@@ -1613,7 +1967,7 @@
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                   <input id="settingsYtBreakEnabledToggle" type="checkbox" class="sr-only peer">
-                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
                 </label>
               </div>
               <div class="flex items-center justify-between gap-4 pt-1 border-t border-lenval-border/40 dark:border-stone-800/60">
@@ -1626,6 +1980,40 @@
                   <option value="90">90分</option>
                   <option value="120">120分</option>
                 </select>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">フォルダ設定のチャンネルホバーメニューを表示</p>
+                  <p class="text-[10px] text-lenval-muted dark:text-stone-400">フォルダ設定（チャンネル管理）でチャンネル行にマウスオーバーした際に詳細カードを表示します</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                  <input id="settingsFolderHoverCardToggle" type="checkbox" class="sr-only peer" checked>
+                  <div class="w-10 h-5 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-lenval-border/40 dark:border-stone-800/60">
+                <label class="inline-flex items-center gap-2">
+                  <span class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">表示する項目</span>
+                  <select id="hoverPreviewCategorySelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-xs focus:outline-none cursor-pointer">
+                    <option value="video">動画</option>
+                    <option value="short">ショート</option>
+                    <option value="live">LIVE配信</option>
+                    <option value="featured">おすすめ動画</option>
+                  </select>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <span class="text-[11px] font-medium text-lenval-dark dark:text-stone-200">表示する件数</span>
+                  <select id="hoverPreviewCountSelect" class="bg-white dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-xs focus:outline-none cursor-pointer">
+                    <option value="1">1件</option>
+                    <option value="2">2件</option>
+                    <option value="3">3件</option>
+                    <option value="4">4件</option>
+                    <option value="5">5件</option>
+                    <option value="6">6件</option>
+                  </select>
+                </label>
               </div>
             </div>
           </div>
@@ -1647,7 +2035,7 @@
             </div>
             <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
               <input id="settingsNotifyEnabledToggle" type="checkbox" class="sr-only peer" checked>
-              <div class="w-11 h-6 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+              <div class="w-11 h-6 bg-stone-300 dark:bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
             </label>
           </div>
 
@@ -1656,7 +2044,7 @@
               <p class="text-xs font-medium text-lenval-dark dark:text-stone-100">新着チェック間隔</p>
               <p class="text-[11px] text-lenval-muted dark:text-stone-400">RSSフィードを確認する周期を選択します</p>
             </div>
-            <select id="settingsNotifyIntervalSelect" class="px-3 py-1.5 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 cursor-pointer">
+            <select id="settingsNotifyIntervalSelect" class="px-3 py-1.5 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 cursor-pointer">
               <option value="5">5分毎</option>
               <option value="10" selected>10分毎</option>
               <option value="15">15分毎</option>
@@ -1669,16 +2057,16 @@
               <p class="text-[11px] text-lenval-muted dark:text-stone-400 mt-1">タイトルに以下の文字が含まれる動画は、ベルマークのチェックにかかわらず通知します（大文字・小文字区別なし）</p>
             </div>
             <div class="flex items-center gap-2">
-              <input id="settingsNotifyKeywordInput" type="text" placeholder="例: 切り抜き, 配信, 速報（カンマ区切りで一括追加可）" class="flex-1 px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500">
-              <button id="settingsNotifyKeywordAddBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer transition-colors">追加</button>
+              <input id="settingsNotifyKeywordInput" type="text" placeholder="例: 切り抜き, 配信, 速報（カンマ区切りで一括追加可）" class="flex-1 px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-emerald-500">
+              <button id="settingsNotifyKeywordAddBtn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer transition-colors">追加</button>
               <button id="settingsNotifyKeywordBulkEditBtn" type="button" class="px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-lenval-dark dark:text-stone-200 font-medium cursor-pointer transition-colors">一括編集</button>
             </div>
             <div id="settingsNotifyKeywordBulkWrap" class="hidden space-y-2 p-3 rounded-xl border border-lenval-border/70 dark:border-stone-800 bg-lenval-surface/40 dark:bg-stone-900/40">
               <p class="text-[11px] text-lenval-muted dark:text-stone-400">カンマ（,）、読点（、）、または改行区切りで一括編集できます</p>
-              <textarea id="settingsNotifyKeywordBulkTextarea" rows="3" placeholder="単語1, 単語2, 単語3" class="w-full px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-blue-500"></textarea>
+              <textarea id="settingsNotifyKeywordBulkTextarea" rows="3" placeholder="単語1, 単語2, 単語3" class="w-full px-3 py-2 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs text-lenval-dark dark:text-stone-100 focus:outline-none focus:border-emerald-500"></textarea>
               <div class="flex items-center justify-end gap-2">
                 <button id="settingsNotifyKeywordBulkCancelBtn" type="button" class="px-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-lenval-surface dark:hover:bg-stone-800 text-[11px] font-medium cursor-pointer">キャンセル</button>
-                <button id="settingsNotifyKeywordBulkSaveBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium cursor-pointer">保存</button>
+                <button id="settingsNotifyKeywordBulkSaveBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer">保存</button>
               </div>
             </div>
             <div id="settingsNotifyKeywordList" class="flex flex-wrap gap-2 min-h-[32px]"></div>
@@ -1701,7 +2089,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <div class="relative flex-1 min-w-[180px]">
               <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="logSearchInput" type="text" placeholder="ログを検索（操作・詳細・カテゴリ）..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-blue-500">
+              <input id="logSearchInput" type="text" placeholder="ログを検索（操作・詳細・カテゴリ）..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-emerald-500">
             </div>
             <select id="logCategoryFilter" class="px-2.5 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none cursor-pointer">
               <option value="all">すべてのカテゴリ</option>
@@ -1738,7 +2126,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <div class="relative flex-1 min-w-[180px]">
               <i data-lucide="search" class="w-3.5 h-3.5 text-lenval-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input id="tagSearchInput" type="text" placeholder="収集済みタグを検索..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-blue-500">
+              <input id="tagSearchInput" type="text" placeholder="収集済みタグを検索..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:border-emerald-500">
             </div>
             <label class="inline-flex items-center gap-1.5 text-[11px] text-lenval-muted dark:text-stone-400">
               <span>自動削除上限:</span>
@@ -1771,62 +2159,21 @@
           </div>
         </div>
 
-        <!-- タブ5: 登録補助 -->
-        <div id="settingsTabAssist" class="hidden space-y-4">
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[11px] uppercase tracking-wider font-semibold text-lenval-muted dark:text-stone-400">フォルダ別キーワード設定</span>
-              <div class="flex items-center gap-1.5">
-                <input id="settingsAssistSearchInput" type="text" placeholder="フォルダ名・キーワードで絞り込み..." class="w-44 sm:w-56 px-2.5 py-1 rounded-lg border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-[11px] focus:outline-none focus:border-emerald-500">
-                <button id="settingsAssistExpandAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全展開</button>
-                <button id="settingsAssistCollapseAllBtn" type="button" class="px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] cursor-pointer">全折畳</button>
-              </div>
+
+        <!-- タブ6: アカウント & Google Drive 同期 -->
+        <div id="settingsTabAccount" class="hidden space-y-4">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-lenval-border/60 dark:border-stone-800/80">
+            <div class="flex items-center gap-1">
+              <button type="button" data-account-tab="youtube" class="px-3.5 py-1.5 rounded-lg font-medium bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-xs cursor-pointer transition-colors">YouTube アカウント</button>
+              <button type="button" data-account-tab="drive" class="px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">Google Drive 同期</button>
             </div>
-            <div id="settingsAssistFolderList" class="max-h-[54vh] overflow-y-auto thin-scrollbar space-y-2 pr-1"></div>
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <span id="menuAuthStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap">未連携</span>
+              <span id="menuDriveStatusBadge" class="text-[9px] px-1.5 py-0.5 rounded-full bg-lenval-surface dark:bg-stone-800 border border-lenval-border dark:border-stone-700 text-stone-500 font-mono whitespace-nowrap" title="Google Drive 同期状態">Drive未</span>
+            </div>
           </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-  <!-- ================================================================= -->
-  <!-- YouTube / Google アカウント連携 & Google Drive 同期統合モーダル     -->
-  <!-- ================================================================= -->
-  <div 
-    id="authModal" 
-    class="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8 bg-black/80 backdrop-blur-md hidden transition-opacity duration-300"
-  >
-    <div class="relative w-full max-w-md max-h-[90vh] bg-white dark:bg-[#161618] rounded-2xl border border-lenval-border dark:border-stone-800 shadow-2xl overflow-hidden flex flex-col text-lenval-dark dark:text-stone-100">
-      
-      <!-- ヘッダー -->
-      <div class="flex items-center justify-between px-6 py-4 border-b border-lenval-border/70 dark:border-stone-800/80 flex-shrink-0">
-        <div class="flex items-center gap-2.5">
-          <svg class="w-5 h-5" viewBox="0 0 24 24">
-            <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"/>
-            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
-            <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 12 0 12s.7 2.3 1.9 4.7l3.7-1.9z"/>
-            <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2-6.4-4.8L1.9 16.4C3.7 20.1 7.5 23 12 23z"/>
-          </svg>
-          <h3 class="text-sm font-semibold tracking-wide">アカウント・同期設定</h3>
-        </div>
-        <button id="authModalCloseBtn" 
-          class="w-7 h-7 rounded-full bg-lenval-surface dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 flex items-center justify-center text-stone-500 hover:text-black dark:hover:text-white transition-colors cursor-pointer"
-          title="閉じる"
-        >
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <!-- タブバー -->
-      <div class="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-lenval-border/60 dark:border-stone-800/80 bg-lenval-surface/40 dark:bg-stone-900/40 flex-shrink-0 text-xs">
-        <button type="button" data-account-tab="youtube" class="px-3.5 py-1.5 rounded-lg font-medium bg-white dark:bg-stone-800 text-lenval-dark dark:text-white shadow-xs cursor-pointer transition-colors">YouTube アカウント</button>
-        <button type="button" data-account-tab="drive" class="px-3.5 py-1.5 rounded-lg font-medium text-lenval-muted dark:text-stone-400 hover:text-lenval-dark dark:hover:text-stone-200 cursor-pointer transition-colors">Google Drive 同期</button>
-      </div>
-
-      <!-- モーダル本体 -->
-      <div class="p-6 space-y-5 text-xs overflow-y-auto flex-1">
-        <div id="accountTabYoutube" class="space-y-5">
+          <div class="space-y-5 text-xs">
+<div id="accountTabYoutube" class="space-y-5">
 
         <!-- 1. 未連携時の表示 -->
         <div id="authLoggedOutView" class="space-y-4">
@@ -1997,12 +2344,12 @@
               <div>
                 <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">OAuth 2.0 Client ID (必須)</label>
                 <input id="driveClientIdInput" type="text" placeholder="xxxx.apps.googleusercontent.com"
-                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
+                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-emerald-500 text-lenval-dark dark:text-stone-100">
               </div>
               <div>
                 <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">Client Secret (任意 / 自動更新用)</label>
                 <input id="driveClientSecretInput" type="password" placeholder="GOCSPX-..."
-                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500 text-lenval-dark dark:text-stone-100">
+                  class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#161618] border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-emerald-500 text-lenval-dark dark:text-stone-100">
               </div>
               <div>
                 <label class="block text-[10px] uppercase font-mono text-lenval-muted mb-1">承認済みリダイレクト URI</label>
@@ -2019,8 +2366,8 @@
           </div>
 
           <!-- タイムスタンプ比較・同期方向選択パネル -->
-          <div id="driveSyncCompareBox" class="hidden p-3.5 rounded-xl border border-blue-500/40 bg-blue-500/5 dark:bg-blue-950/20 space-y-3">
-            <div id="driveCompareHeadline" class="text-xs font-semibold text-blue-700 dark:text-blue-300 leading-relaxed"></div>
+          <div id="driveSyncCompareBox" class="hidden p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20 space-y-3">
+            <div id="driveCompareHeadline" class="text-xs font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed"></div>
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div class="p-2.5 rounded-lg border border-lenval-border/80 dark:border-stone-800 bg-white/80 dark:bg-stone-900/70 space-y-1">
                 <div class="font-semibold text-lenval-dark dark:text-stone-200 flex items-center justify-between">
@@ -2044,7 +2391,7 @@
                 <i data-lucide="download" class="w-3.5 h-3.5 flex-shrink-0"></i>
                 <span>GoogleDriveからダウンロード</span>
               </button>
-              <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
+              <button id="driveComparePushBtn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] whitespace-nowrap transition-colors cursor-pointer">
                 <i data-lucide="upload" class="w-3.5 h-3.5 flex-shrink-0"></i>
                 <span>ローカルからアップロード</span>
               </button>
@@ -2055,14 +2402,14 @@
           </div>
 
           <div id="driveLoggedOutActions" class="pt-1">
-            <button id="driveConnectBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
+            <button id="driveConnectBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors shadow-md cursor-pointer">
               <i data-lucide="log-in" class="w-4 h-4"></i>
               <span>Google Drive と連携する</span>
             </button>
           </div>
 
           <div id="driveLoggedInActions" class="hidden space-y-2 pt-1">
-            <button id="driveSyncNowBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors shadow-md cursor-pointer">
+            <button id="driveSyncNowBtn" type="button" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors shadow-md cursor-pointer">
               <i data-lucide="refresh-cw" class="w-4 h-4"></i>
               <span>今すぐ同期（タイムスタンプ確認）</span>
             </button>
@@ -2161,7 +2508,7 @@
       <div class="p-6 space-y-4 text-xs">
         <label class="block space-y-1.5">
           <span class="text-[11px] text-lenval-muted dark:text-stone-400">フォルダ名</span>
-          <input id="folderNameInput" type="text" maxlength="40" placeholder="例: 投資" class="w-full px-3 py-2 text-sm bg-transparent border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500">
+          <input id="folderNameInput" type="text" maxlength="40" placeholder="例: 投資" class="w-full px-3 py-2 text-sm bg-transparent border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-emerald-500">
         </label>
         <label class="block space-y-1.5">
           <span class="text-[11px] text-lenval-muted dark:text-stone-400">親フォルダ</span>
@@ -2195,7 +2542,7 @@
         <span class="flex-1"></span>
         <div class="flex items-center gap-2">
           <button id="folderEditCancelBtn" type="button" class="px-4 py-1.5 rounded-lg hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer">キャンセル</button>
-          <button id="folderSaveBtn" type="button" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium cursor-pointer">保存</button>
+          <button id="folderSaveBtn" type="button" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer">保存</button>
         </div>
       </div>
     </div>
@@ -2211,21 +2558,23 @@
         <button id="folderChannelReloadBtn" type="button" class="text-[11px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-lenval-border dark:border-stone-700 hover:bg-lenval-surface dark:hover:bg-stone-800 cursor-pointer" title="登録チャンネルを再取得"><i data-lucide="refresh-cw" class="w-3 h-3"></i><span>再取得</span></button>
       </div>
       <div class="px-5 py-3 flex items-center gap-3 text-xs border-b border-lenval-border/50 dark:border-stone-800/60">
-        <input id="folderChannelSearch" type="text" placeholder="検索" class="flex-1 px-3 py-1.5 bg-transparent border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-blue-500">
+        <input id="folderChannelSearch" type="text" placeholder="検索" class="flex-1 px-3 py-1.5 bg-transparent border border-lenval-border dark:border-stone-700 rounded-lg focus:outline-none focus:border-emerald-500">
         <label class="inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer select-none"><input id="folderChannelOnlySelected" type="checkbox"><span>グループのみ</span></label>
       </div>
       <div id="folderChannelList" class="flex-1 overflow-y-auto px-2 py-2 min-h-[200px]"></div>
       <div class="px-5 py-3 border-t border-lenval-border/70 dark:border-stone-800/80 flex justify-end">
-        <button id="folderPickerDoneBtn" type="button" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium cursor-pointer">完了</button>
+        <button id="folderPickerDoneBtn" type="button" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer">完了</button>
+
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- フォルダ クイック追加メニュー / フォルダ行メニュー -->
-  <div id="folderQuickAddMenu" class="fixed z-[120] hidden min-w-[200px] max-h-[50vh] overflow-y-auto p-1.5 rounded-xl border border-stone-700 bg-stone-900 text-stone-100 shadow-2xl text-xs"></div>
-  <div id="folderRowMenu" class="fixed z-[120] hidden min-w-[180px] p-1.5 rounded-xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-stone-900 text-lenval-dark dark:text-stone-100 shadow-2xl text-xs"></div>
 
-  <style>
+  <!-- ================================================================= -->
+  <!-- YouTube / Google アカウント連携 & Google Drive 同期統合モーダル     -->
+<style>
     .folder-type-btn, .folder-layout-btn { color: #78716c; transition: all .15s; }
     .folder-type-btn.is-active, .folder-layout-btn.is-active { background: #fff; color: #111; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
     html.dark .folder-type-btn.is-active, html.dark .folder-layout-btn.is-active { background: #292524; color: #fff; }
@@ -2260,6 +2609,7 @@
 
   <div id="videoPlaylistMenu" class="fixed z-[135] hidden w-[260px] max-w-[90vw] rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-2 text-xs text-lenval-dark dark:text-stone-100"></div>
   <div id="channelHoverCard" class="fixed z-[130] hidden w-[380px] h-[420px] max-w-[92vw] max-h-[calc(100vh-64px)] overflow-hidden rounded-2xl border border-lenval-border dark:border-stone-700 bg-white dark:bg-[#1C1C1E] shadow-2xl p-4 text-xs text-lenval-dark dark:text-stone-100"></div>
+  <div id="trendNewsPopover" class="fixed z-[132] hidden w-[380px] max-w-[90vw] max-h-[420px] flex flex-col overflow-hidden rounded-2xl border border-lenval-border dark:border-emerald-400/15 bg-white/95 dark:bg-[#101513]/95 backdrop-blur-xl shadow-2xl text-xs text-lenval-dark dark:text-stone-100"></div>
 
   <!-- 画面内 独自GUI新着動画通知バナーコンテナ -->
   <div id="videoNotificationContainer" class="fixed bottom-4 right-4 z-[140] flex flex-col gap-3 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"></div>
