@@ -3947,6 +3947,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
+  if (isExtensionEnv) loadChannelInsightsCache();
 
   function matchesPeriodFilter(timestampMs, periodKey) {
     if (!periodKey || periodKey === 'all') return true;
@@ -6012,6 +6013,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ? notificationHistory.slice(0, 100)
         : [],
       assistSettings: typeof assistSettings !== 'undefined' ? assistSettings : null,
+      assistChannelFeatures: typeof assistChannelFeatures === 'object' && assistChannelFeatures ? assistChannelFeatures : {},
+      assistScanResults: typeof serializeAssistScanResults === 'function' ? serializeAssistScanResults() : {},
+      assistAiResults: typeof assistAiResults === 'object' && assistAiResults ? assistAiResults : {},
       tagStore: typeof cachedTagStore !== 'undefined' ? cachedTagStore : null,
       channelInsights: (typeof channelInsightsCache === 'object' && channelInsightsCache) ? channelInsightsCache : {},
       generalSettings: {
@@ -6143,6 +6147,56 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof renderAssistSettingsUI === 'function') renderAssistSettingsUI();
         if (typeof updateManageAssistVisibility === 'function') updateManageAssistVisibility();
       }
+      if (data.assistChannelFeatures && typeof data.assistChannelFeatures === 'object' && !Array.isArray(data.assistChannelFeatures) && typeof assistChannelFeatures !== 'undefined') {
+        Object.entries(data.assistChannelFeatures).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = assistChannelFeatures[cid];
+          const valTime = Number(val.updatedAt) || 0;
+          const curTime = Number(cur && cur.updatedAt) || 0;
+          const valWords = Array.isArray(val.topWords) ? val.topWords.length : 0;
+          const curWords = Array.isArray(cur && cur.topWords) ? cur.topWords.length : 0;
+          if (!cur || valTime > curTime || (valTime === curTime && valWords >= curWords)) {
+            assistChannelFeatures[cid] = val;
+          }
+        });
+        try { localStorage.setItem(ASSIST_CHANNEL_FEATURES_KEY, JSON.stringify(assistChannelFeatures)); } catch (_) {}
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_assist_channel_features: assistChannelFeatures }).catch(() => {});
+        }
+      }
+      if (data.assistAiResults && typeof data.assistAiResults === 'object' && !Array.isArray(data.assistAiResults) && typeof assistAiResults !== 'undefined') {
+        Object.entries(data.assistAiResults).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = assistAiResults[cid];
+          if (!cur || (Number(val.evaluatedAt) || 0) >= (Number(cur.evaluatedAt) || 0)) {
+            assistAiResults[cid] = val;
+          }
+        });
+        try { localStorage.setItem(ASSIST_AI_RESULTS_KEY, JSON.stringify(assistAiResults)); } catch (_) {}
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_assist_ai_results: assistAiResults }).catch(() => {});
+        }
+      }
+      if (data.assistScanResults && typeof data.assistScanResults === 'object' && !Array.isArray(data.assistScanResults) && typeof hydrateAssistScanByChannelFromObject === 'function') {
+        const mergedScan = serializeAssistScanResults();
+        Object.entries(data.assistScanResults).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = mergedScan[cid];
+          if (!cur || (Number(val.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+            mergedScan[cid] = val;
+          }
+        });
+        hydrateAssistScanByChannelFromObject(mergedScan);
+        const serializedScan = serializeAssistScanResults();
+        try { localStorage.setItem(ASSIST_SCAN_RESULTS_KEY, JSON.stringify(serializedScan)); } catch (_) {}
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_assist_scan_results: serializedScan }).catch(() => {});
+        }
+      }
+      if (isFolderPageActive && folderPageMode === 'manage') {
+        if (typeof renderAssistScanResults === 'function') renderAssistScanResults();
+        if (typeof renderAssistImportStatus === 'function') renderAssistImportStatus();
+      }
       if (data.tagStore && typeof data.tagStore === 'object' && typeof cachedTagStore !== 'undefined') {
         cachedTagStore = data.tagStore;
         if (isExtensionEnv && chrome.storage && chrome.storage.local) {
@@ -6273,6 +6327,13 @@ document.addEventListener('DOMContentLoaded', () => {
   let driveSyncScheduleTimer = null;
   function scheduleDriveSync() {
     if (isApplyingRemoteSync || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    const immediateIso = new Date().toISOString();
+    chrome.storage.local.get(['tubeFolio_drive_meta'], (res) => {
+      const prevMeta = (res && res.tubeFolio_drive_meta) || {};
+      chrome.storage.local.set({
+        tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: immediateIso, dirty: true }
+      });
+    });
     if (driveSyncScheduleTimer) clearTimeout(driveSyncScheduleTimer);
     driveSyncScheduleTimer = setTimeout(() => {
       driveSyncScheduleTimer = null;
@@ -6295,6 +6356,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const metaNew = changes.tubeFolio_drive_meta && changes.tubeFolio_drive_meta.newValue;
       const snapNew = changes.tubeFolio_sync_snapshot && changes.tubeFolio_sync_snapshot.newValue;
       if (metaNew && metaNew.dirty === false && snapNew && snapNew.data) {
+        if (driveSyncScheduleTimer !== null) return;
         applySyncData(snapNew.data);
         refreshDriveSyncUI();
       } else if (metaNew) {
@@ -6399,6 +6461,8 @@ document.addEventListener('DOMContentLoaded', () => {
       { name: 'URL追加動画', value: `${customVideoCount} 件`, mode: '通常同期' },
       { name: 'タグ検索データ', value: `収集タグ ${tagCount} 件（ピン留め ${pinnedTagCount} 件） / 除外 ${blockedTagCount} 件 / 上限 ${maxTagsCount} 件`, mode: '常に統合' },
       { name: '登録補助データ', value: `${assistEnabled ? 'ON' : 'OFF'}（${assistKwFolders}フォルダ / キーワード ${assistTotalKeywords}個）`, mode: '常に統合' },
+      { name: 'スキャンデータ（特徴語・候補）', value: `特徴語 ${Object.keys(data.assistChannelFeatures || {}).length} ch / 候補 ${Object.keys(data.assistScanResults || {}).length} 件`, mode: 'マージ共有' },
+      { name: 'AI判定キャッシュ', value: `判定済み ${Object.keys(data.assistAiResults || {}).length} ch`, mode: 'マージ共有' },
       { name: '通知設定・履歴', value: `通知 ${notifyEnabled ? 'ON' : 'OFF'}（${notifyInterval}分） / チャンネル ${(data.notifyChannelIds || []).length}件 / キーワード ${(data.notifyKeywords || []).length}件 / 履歴 ${(data.notificationHistory || []).length}件`, mode: '通常同期' },
       { name: '環境設定（表示・再生）', value: `${themeLabel} / ${playbackLabel} / ${viewModeLabel} / 動画${gs.videoCols || 4}列・ショート${gs.shortsCols || 6}列`, mode: '通常同期' },
       { name: 'フィルタ・並び替え設定', value: `視聴済み非表示: ${gs.hideWatchedVideos ? 'ON' : 'OFF'} / メンバー限定非表示: ${gs.hideMembersOnlyVideos ? 'ON' : 'OFF'} / 並び順: ${gs.sortOrder || 'recommended'}（再生リスト: ${gs.playlistSortOrder || 'recommended'}・${gs.playlistVideoCols || 'auto'}列）`, mode: '通常同期' },
@@ -6623,7 +6687,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (localTimeEl) localTimeEl.textContent = `更新: ${formatCompareDateTime(localInfo.updatedAt)}`;
     if (localCountsEl) {
       const c = localInfo.counts || {};
-      localCountsEl.textContent = `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0}`;
+      const scanCnt = Math.max(c.insights || 0, c.features || 0);
+      localCountsEl.textContent = `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0} / スキャン ${scanCnt}ch / AI ${c.aiResults || 0}ch`;
     }
     if (remoteTimeEl) {
       remoteTimeEl.textContent = remoteInfo.exists
@@ -6632,8 +6697,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (remoteCountsEl) {
       const c = remoteInfo.counts || {};
+      const scanCnt = Math.max(c.insights || 0, c.features || 0);
       remoteCountsEl.textContent = remoteInfo.exists
-        ? `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0}`
+        ? `フォルダ ${c.folders || 0} / BM ${c.bookmarks || 0} / スキャン ${scanCnt}ch / AI ${c.aiResults || 0}ch`
         : 'ファイル未作成または空';
     }
 
@@ -6712,7 +6778,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function runManualDriveSync(mode, interactive = true) {
     if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
-    const modeLabel = mode === 'push' ? 'Google Driveへアップロード' : mode === 'pull' ? 'Google Driveからダウンロード' : 'Google Drive同期';
+    const modeLabel = mode === 'push' ? 'Google Driveへアップロード' : mode === 'pull' ? 'Google Driveからダウンロード' : mode === 'merge' ? 'Google Driveとマージ同期' : 'Google Drive同期';
     if (!confirmDriveAccountBeforeSync(modeLabel)) return;
     showToast('Google Drive と同期中...');
     chrome.storage.local.get(['tubeFolio_drive_meta'], (storeRes) => {
@@ -6745,6 +6811,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const driveSyncNowBtn = document.getElementById('driveSyncNowBtn');
   if (driveSyncNowBtn) driveSyncNowBtn.addEventListener('click', () => inspectDriveAndPrompt(true));
+  const driveMergeBtn = document.getElementById('driveMergeBtn');
+  if (driveMergeBtn) driveMergeBtn.addEventListener('click', () => runManualDriveSync('merge', true));
+  const driveCompareMergeBtn = document.getElementById('driveCompareMergeBtn');
+  if (driveCompareMergeBtn) driveCompareMergeBtn.addEventListener('click', () => runManualDriveSync('merge', true));
 
   const driveComparePullBtn = document.getElementById('driveComparePullBtn');
   if (driveComparePullBtn) {
@@ -8771,208 +8841,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       searchFilterScope = btn.getAttribute('data-search-scope') || 'all';
-      // =====================================================================
-  // ローカル LLM (Ollama) 連携
-  // =====================================================================
-  const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
-  let localLlmModelsLoaded = false;
-  let localLlmBatchRunning = false;
-  let localLlmBatchStopRequested = false;
-
-  try {
-    const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
-    if (rawLlm && typeof rawLlm === 'object') {
-      if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
-      if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
-    }
-  } catch (_) {}
-
-  function saveLocalLlmSettings() {
-    try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
-  }
-
-  function loadOllamaModels(showFeedback = false) {
-    const sel = document.getElementById('manageLlmModelSelect');
-    const epInp = document.getElementById('manageLlmEndpointInput');
-    if (epInp && epInp.value !== localLlmSettings.endpoint) epInp.value = localLlmSettings.endpoint;
-    if (!sel || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve([]);
-    if (!showFeedback && localLlmModelsLoaded && sel.options.length > 0 && sel.value) {
-      return Promise.resolve(Array.from(sel.options).map(o => o.value));
-    }
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'OLLAMA_LIST_MODELS', endpoint: localLlmSettings.endpoint }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.success || !Array.isArray(res.models) || res.models.length === 0) {
-          sel.innerHTML = '<option value="">Ollama未接続</option>';
-          localLlmModelsLoaded = false;
-          if (showFeedback) showToast('Ollama に接続できませんでした（起動確認してください）');
-          resolve([]);
-          return;
-        }
-        localLlmModelsLoaded = true;
-        if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
-          const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
-          localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
-        }
-        sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
-        if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
-        resolve(res.models);
-      });
-    });
-  }
-
-  function resolveFolderByAiPath(aiFolderStr) {
-    const raw = String(aiFolderStr || '').trim();
-    if (!raw || raw === '未分類') return null;
-    const exact = folders.find(f => getFolderFullPath(f.id) === raw);
-    if (exact) return exact;
-    const lastSeg = raw.split('/').pop().trim();
-    return folders.find(f => f.name === raw || f.name === lastSeg) || null;
-  }
-
-  async function classifySingleChannelWithLlm(chId, silent = false) {
-    if (!chId) return false;
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
-      if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
-      return false;
-    }
-    if (!localLlmSettings.model) {
-      await loadOllamaModels(false);
-    }
-    if (!localLlmSettings.model) {
-      if (!silent) showToast('Ollama モデルが見つかりません');
-      return false;
-    }
-    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
-          resolve();
-        });
-      });
-    }
-    const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
-    const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
-
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
-    });
-
-    if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
-      return false;
-    }
-
-    const matchedFolder = resolveFolderByAiPath(res.folder);
-    if (!matchedFolder) {
-      if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
-      return false;
-    }
-
-    const prev = assistScanByChannel.get(chId);
-    const belong = folders.filter(f => f.channelIds.includes(chId));
-    assistScanByChannel.set(chId, {
-      channelId: chId,
-      channelTitle: ch.title,
-      kind: belong.length === 0 ? 'new' : 'move',
-      currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-      folderId: matchedFolder.id,
-      folderPath: getFolderFullPath(matchedFolder.id),
-      folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
-      topWords,
-      aiReason: res.reason || '',
-      aiSuggested: true,
-      skipped: false
-    });
-    if (!silent) {
-      renderAssistScanResults();
-      showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
-    }
-    return true;
-  }
-
-  const manageLlmModelSelect = document.getElementById('manageLlmModelSelect');
-  if (manageLlmModelSelect) {
-    manageLlmModelSelect.addEventListener('change', (e) => {
-      localLlmSettings.model = e.target.value || '';
-      saveLocalLlmSettings();
-    });
-  }
-  const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
-  if (manageLlmEndpointInput) {
-    manageLlmEndpointInput.value = localLlmSettings.endpoint;
-    manageLlmEndpointInput.addEventListener('change', (e) => {
-      localLlmSettings.endpoint = (e.target.value || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
-      saveLocalLlmSettings();
-      loadOllamaModels(true);
-    });
-  }
-  const manageLlmRefreshBtn = document.getElementById('manageLlmRefreshBtn');
-  if (manageLlmRefreshBtn) {
-    manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
-  }
-
-  const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
-  if (manageLlmBatchBtn) {
-    manageLlmBatchBtn.addEventListener('click', async () => {
-      if (localLlmBatchRunning) {
-        localLlmBatchStopRequested = true;
-        return;
-      }
-      await loadOllamaModels(false);
-      if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
-        return;
-      }
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
-      });
-      if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
-        return;
-      }
-      localLlmBatchRunning = true;
-      localLlmBatchStopRequested = false;
-      manageLlmBatchBtn.textContent = '停止';
-      const progEl = document.getElementById('manageAssistProgress');
-      let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
-      }
-      localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
-      if (progEl) progEl.textContent = '';
-      renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
-    });
-  }
-
-  updateSearchMenuUI();
+        updateSearchMenuUI();
       executeToolbarSearch({ trigger: 'scope' });
     });
   });
@@ -8986,208 +8855,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!searchFilterVideoTypes.video && !searchFilterVideoTypes.short && !searchFilterVideoTypes.live) {
         searchFilterVideoTypes[vt] = true;
       }
-      // =====================================================================
-  // ローカル LLM (Ollama) 連携
-  // =====================================================================
-  const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
-  let localLlmModelsLoaded = false;
-  let localLlmBatchRunning = false;
-  let localLlmBatchStopRequested = false;
-
-  try {
-    const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
-    if (rawLlm && typeof rawLlm === 'object') {
-      if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
-      if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
-    }
-  } catch (_) {}
-
-  function saveLocalLlmSettings() {
-    try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
-  }
-
-  function loadOllamaModels(showFeedback = false) {
-    const sel = document.getElementById('manageLlmModelSelect');
-    const epInp = document.getElementById('manageLlmEndpointInput');
-    if (epInp && epInp.value !== localLlmSettings.endpoint) epInp.value = localLlmSettings.endpoint;
-    if (!sel || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve([]);
-    if (!showFeedback && localLlmModelsLoaded && sel.options.length > 0 && sel.value) {
-      return Promise.resolve(Array.from(sel.options).map(o => o.value));
-    }
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'OLLAMA_LIST_MODELS', endpoint: localLlmSettings.endpoint }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.success || !Array.isArray(res.models) || res.models.length === 0) {
-          sel.innerHTML = '<option value="">Ollama未接続</option>';
-          localLlmModelsLoaded = false;
-          if (showFeedback) showToast('Ollama に接続できませんでした（起動確認してください）');
-          resolve([]);
-          return;
-        }
-        localLlmModelsLoaded = true;
-        if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
-          const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
-          localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
-        }
-        sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
-        if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
-        resolve(res.models);
-      });
-    });
-  }
-
-  function resolveFolderByAiPath(aiFolderStr) {
-    const raw = String(aiFolderStr || '').trim();
-    if (!raw || raw === '未分類') return null;
-    const exact = folders.find(f => getFolderFullPath(f.id) === raw);
-    if (exact) return exact;
-    const lastSeg = raw.split('/').pop().trim();
-    return folders.find(f => f.name === raw || f.name === lastSeg) || null;
-  }
-
-  async function classifySingleChannelWithLlm(chId, silent = false) {
-    if (!chId) return false;
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
-      if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
-      return false;
-    }
-    if (!localLlmSettings.model) {
-      await loadOllamaModels(false);
-    }
-    if (!localLlmSettings.model) {
-      if (!silent) showToast('Ollama モデルが見つかりません');
-      return false;
-    }
-    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
-          resolve();
-        });
-      });
-    }
-    const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
-    const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
-
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
-    });
-
-    if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
-      return false;
-    }
-
-    const matchedFolder = resolveFolderByAiPath(res.folder);
-    if (!matchedFolder) {
-      if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
-      return false;
-    }
-
-    const prev = assistScanByChannel.get(chId);
-    const belong = folders.filter(f => f.channelIds.includes(chId));
-    assistScanByChannel.set(chId, {
-      channelId: chId,
-      channelTitle: ch.title,
-      kind: belong.length === 0 ? 'new' : 'move',
-      currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-      folderId: matchedFolder.id,
-      folderPath: getFolderFullPath(matchedFolder.id),
-      folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
-      topWords,
-      aiReason: res.reason || '',
-      aiSuggested: true,
-      skipped: false
-    });
-    if (!silent) {
-      renderAssistScanResults();
-      showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
-    }
-    return true;
-  }
-
-  const manageLlmModelSelect = document.getElementById('manageLlmModelSelect');
-  if (manageLlmModelSelect) {
-    manageLlmModelSelect.addEventListener('change', (e) => {
-      localLlmSettings.model = e.target.value || '';
-      saveLocalLlmSettings();
-    });
-  }
-  const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
-  if (manageLlmEndpointInput) {
-    manageLlmEndpointInput.value = localLlmSettings.endpoint;
-    manageLlmEndpointInput.addEventListener('change', (e) => {
-      localLlmSettings.endpoint = (e.target.value || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
-      saveLocalLlmSettings();
-      loadOllamaModels(true);
-    });
-  }
-  const manageLlmRefreshBtn = document.getElementById('manageLlmRefreshBtn');
-  if (manageLlmRefreshBtn) {
-    manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
-  }
-
-  const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
-  if (manageLlmBatchBtn) {
-    manageLlmBatchBtn.addEventListener('click', async () => {
-      if (localLlmBatchRunning) {
-        localLlmBatchStopRequested = true;
-        return;
-      }
-      await loadOllamaModels(false);
-      if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
-        return;
-      }
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
-      });
-      if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
-        return;
-      }
-      localLlmBatchRunning = true;
-      localLlmBatchStopRequested = false;
-      manageLlmBatchBtn.textContent = '停止';
-      const progEl = document.getElementById('manageAssistProgress');
-      let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
-      }
-      localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
-      if (progEl) progEl.textContent = '';
-      renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
-    });
-  }
-
-  updateSearchMenuUI();
+        updateSearchMenuUI();
       executeToolbarSearch({ trigger: 'vtype' });
     });
     btn.addEventListener('dblclick', (e) => {
@@ -9198,208 +8866,7 @@ document.addEventListener('DOMContentLoaded', () => {
       searchFilterVideoTypes.short = false;
       searchFilterVideoTypes.live = false;
       searchFilterVideoTypes[vt] = true;
-      // =====================================================================
-  // ローカル LLM (Ollama) 連携
-  // =====================================================================
-  const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
-  let localLlmModelsLoaded = false;
-  let localLlmBatchRunning = false;
-  let localLlmBatchStopRequested = false;
-
-  try {
-    const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
-    if (rawLlm && typeof rawLlm === 'object') {
-      if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
-      if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
-    }
-  } catch (_) {}
-
-  function saveLocalLlmSettings() {
-    try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
-  }
-
-  function loadOllamaModels(showFeedback = false) {
-    const sel = document.getElementById('manageLlmModelSelect');
-    const epInp = document.getElementById('manageLlmEndpointInput');
-    if (epInp && epInp.value !== localLlmSettings.endpoint) epInp.value = localLlmSettings.endpoint;
-    if (!sel || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve([]);
-    if (!showFeedback && localLlmModelsLoaded && sel.options.length > 0 && sel.value) {
-      return Promise.resolve(Array.from(sel.options).map(o => o.value));
-    }
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'OLLAMA_LIST_MODELS', endpoint: localLlmSettings.endpoint }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.success || !Array.isArray(res.models) || res.models.length === 0) {
-          sel.innerHTML = '<option value="">Ollama未接続</option>';
-          localLlmModelsLoaded = false;
-          if (showFeedback) showToast('Ollama に接続できませんでした（起動確認してください）');
-          resolve([]);
-          return;
-        }
-        localLlmModelsLoaded = true;
-        if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
-          const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
-          localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
-        }
-        sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
-        if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
-        resolve(res.models);
-      });
-    });
-  }
-
-  function resolveFolderByAiPath(aiFolderStr) {
-    const raw = String(aiFolderStr || '').trim();
-    if (!raw || raw === '未分類') return null;
-    const exact = folders.find(f => getFolderFullPath(f.id) === raw);
-    if (exact) return exact;
-    const lastSeg = raw.split('/').pop().trim();
-    return folders.find(f => f.name === raw || f.name === lastSeg) || null;
-  }
-
-  async function classifySingleChannelWithLlm(chId, silent = false) {
-    if (!chId) return false;
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
-      if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
-      return false;
-    }
-    if (!localLlmSettings.model) {
-      await loadOllamaModels(false);
-    }
-    if (!localLlmSettings.model) {
-      if (!silent) showToast('Ollama モデルが見つかりません');
-      return false;
-    }
-    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
-          resolve();
-        });
-      });
-    }
-    const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
-    const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
-
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
-    });
-
-    if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
-      return false;
-    }
-
-    const matchedFolder = resolveFolderByAiPath(res.folder);
-    if (!matchedFolder) {
-      if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
-      return false;
-    }
-
-    const prev = assistScanByChannel.get(chId);
-    const belong = folders.filter(f => f.channelIds.includes(chId));
-    assistScanByChannel.set(chId, {
-      channelId: chId,
-      channelTitle: ch.title,
-      kind: belong.length === 0 ? 'new' : 'move',
-      currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-      folderId: matchedFolder.id,
-      folderPath: getFolderFullPath(matchedFolder.id),
-      folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
-      topWords,
-      aiReason: res.reason || '',
-      aiSuggested: true,
-      skipped: false
-    });
-    if (!silent) {
-      renderAssistScanResults();
-      showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
-    }
-    return true;
-  }
-
-  const manageLlmModelSelect = document.getElementById('manageLlmModelSelect');
-  if (manageLlmModelSelect) {
-    manageLlmModelSelect.addEventListener('change', (e) => {
-      localLlmSettings.model = e.target.value || '';
-      saveLocalLlmSettings();
-    });
-  }
-  const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
-  if (manageLlmEndpointInput) {
-    manageLlmEndpointInput.value = localLlmSettings.endpoint;
-    manageLlmEndpointInput.addEventListener('change', (e) => {
-      localLlmSettings.endpoint = (e.target.value || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
-      saveLocalLlmSettings();
-      loadOllamaModels(true);
-    });
-  }
-  const manageLlmRefreshBtn = document.getElementById('manageLlmRefreshBtn');
-  if (manageLlmRefreshBtn) {
-    manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
-  }
-
-  const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
-  if (manageLlmBatchBtn) {
-    manageLlmBatchBtn.addEventListener('click', async () => {
-      if (localLlmBatchRunning) {
-        localLlmBatchStopRequested = true;
-        return;
-      }
-      await loadOllamaModels(false);
-      if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
-        return;
-      }
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
-      });
-      if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
-        return;
-      }
-      localLlmBatchRunning = true;
-      localLlmBatchStopRequested = false;
-      manageLlmBatchBtn.textContent = '停止';
-      const progEl = document.getElementById('manageAssistProgress');
-      let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
-      }
-      localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
-      if (progEl) progEl.textContent = '';
-      renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
-    });
-  }
-
-  updateSearchMenuUI();
+        updateSearchMenuUI();
       executeToolbarSearch({ trigger: 'vtype' });
     });
   });
@@ -9902,208 +9369,7 @@ document.addEventListener('DOMContentLoaded', () => {
         searchFilterVideoTypes.video = true;
         searchFilterVideoTypes.short = false;
         searchFilterVideoTypes.live = false;
-        // =====================================================================
-  // ローカル LLM (Ollama) 連携
-  // =====================================================================
-  const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
-  let localLlmModelsLoaded = false;
-  let localLlmBatchRunning = false;
-  let localLlmBatchStopRequested = false;
-
-  try {
-    const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
-    if (rawLlm && typeof rawLlm === 'object') {
-      if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
-      if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
-    }
-  } catch (_) {}
-
-  function saveLocalLlmSettings() {
-    try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
-  }
-
-  function loadOllamaModels(showFeedback = false) {
-    const sel = document.getElementById('manageLlmModelSelect');
-    const epInp = document.getElementById('manageLlmEndpointInput');
-    if (epInp && epInp.value !== localLlmSettings.endpoint) epInp.value = localLlmSettings.endpoint;
-    if (!sel || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve([]);
-    if (!showFeedback && localLlmModelsLoaded && sel.options.length > 0 && sel.value) {
-      return Promise.resolve(Array.from(sel.options).map(o => o.value));
-    }
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'OLLAMA_LIST_MODELS', endpoint: localLlmSettings.endpoint }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.success || !Array.isArray(res.models) || res.models.length === 0) {
-          sel.innerHTML = '<option value="">Ollama未接続</option>';
-          localLlmModelsLoaded = false;
-          if (showFeedback) showToast('Ollama に接続できませんでした（起動確認してください）');
-          resolve([]);
-          return;
-        }
-        localLlmModelsLoaded = true;
-        if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
-          const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
-          localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
-        }
-        sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
-        if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
-        resolve(res.models);
-      });
-    });
-  }
-
-  function resolveFolderByAiPath(aiFolderStr) {
-    const raw = String(aiFolderStr || '').trim();
-    if (!raw || raw === '未分類') return null;
-    const exact = folders.find(f => getFolderFullPath(f.id) === raw);
-    if (exact) return exact;
-    const lastSeg = raw.split('/').pop().trim();
-    return folders.find(f => f.name === raw || f.name === lastSeg) || null;
-  }
-
-  async function classifySingleChannelWithLlm(chId, silent = false) {
-    if (!chId) return false;
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
-      if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
-      return false;
-    }
-    if (!localLlmSettings.model) {
-      await loadOllamaModels(false);
-    }
-    if (!localLlmSettings.model) {
-      if (!silent) showToast('Ollama モデルが見つかりません');
-      return false;
-    }
-    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
-          resolve();
-        });
-      });
-    }
-    const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
-    const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
-
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
-    });
-
-    if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
-      return false;
-    }
-
-    const matchedFolder = resolveFolderByAiPath(res.folder);
-    if (!matchedFolder) {
-      if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
-      return false;
-    }
-
-    const prev = assistScanByChannel.get(chId);
-    const belong = folders.filter(f => f.channelIds.includes(chId));
-    assistScanByChannel.set(chId, {
-      channelId: chId,
-      channelTitle: ch.title,
-      kind: belong.length === 0 ? 'new' : 'move',
-      currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-      folderId: matchedFolder.id,
-      folderPath: getFolderFullPath(matchedFolder.id),
-      folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
-      topWords,
-      aiReason: res.reason || '',
-      aiSuggested: true,
-      skipped: false
-    });
-    if (!silent) {
-      renderAssistScanResults();
-      showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
-    }
-    return true;
-  }
-
-  const manageLlmModelSelect = document.getElementById('manageLlmModelSelect');
-  if (manageLlmModelSelect) {
-    manageLlmModelSelect.addEventListener('change', (e) => {
-      localLlmSettings.model = e.target.value || '';
-      saveLocalLlmSettings();
-    });
-  }
-  const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
-  if (manageLlmEndpointInput) {
-    manageLlmEndpointInput.value = localLlmSettings.endpoint;
-    manageLlmEndpointInput.addEventListener('change', (e) => {
-      localLlmSettings.endpoint = (e.target.value || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
-      saveLocalLlmSettings();
-      loadOllamaModels(true);
-    });
-  }
-  const manageLlmRefreshBtn = document.getElementById('manageLlmRefreshBtn');
-  if (manageLlmRefreshBtn) {
-    manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
-  }
-
-  const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
-  if (manageLlmBatchBtn) {
-    manageLlmBatchBtn.addEventListener('click', async () => {
-      if (localLlmBatchRunning) {
-        localLlmBatchStopRequested = true;
-        return;
-      }
-      await loadOllamaModels(false);
-      if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
-        return;
-      }
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
-      });
-      if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
-        return;
-      }
-      localLlmBatchRunning = true;
-      localLlmBatchStopRequested = false;
-      manageLlmBatchBtn.textContent = '停止';
-      const progEl = document.getElementById('manageAssistProgress');
-      let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
-      }
-      localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
-      if (progEl) progEl.textContent = '';
-      renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
-    });
-  }
-
-  updateSearchMenuUI();
+          updateSearchMenuUI();
       }
 
       homeFeedOverrideMode = 'subscriptions_by_date';
@@ -10198,208 +9464,7 @@ document.addEventListener('DOMContentLoaded', () => {
       searchFilterVideoTypes.video = true;
       searchFilterVideoTypes.short = true;
       searchFilterVideoTypes.live = true;
-      // =====================================================================
-  // ローカル LLM (Ollama) 連携
-  // =====================================================================
-  const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
-  let localLlmModelsLoaded = false;
-  let localLlmBatchRunning = false;
-  let localLlmBatchStopRequested = false;
-
-  try {
-    const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
-    if (rawLlm && typeof rawLlm === 'object') {
-      if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
-      if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
-    }
-  } catch (_) {}
-
-  function saveLocalLlmSettings() {
-    try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
-  }
-
-  function loadOllamaModels(showFeedback = false) {
-    const sel = document.getElementById('manageLlmModelSelect');
-    const epInp = document.getElementById('manageLlmEndpointInput');
-    if (epInp && epInp.value !== localLlmSettings.endpoint) epInp.value = localLlmSettings.endpoint;
-    if (!sel || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return Promise.resolve([]);
-    if (!showFeedback && localLlmModelsLoaded && sel.options.length > 0 && sel.value) {
-      return Promise.resolve(Array.from(sel.options).map(o => o.value));
-    }
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'OLLAMA_LIST_MODELS', endpoint: localLlmSettings.endpoint }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.success || !Array.isArray(res.models) || res.models.length === 0) {
-          sel.innerHTML = '<option value="">Ollama未接続</option>';
-          localLlmModelsLoaded = false;
-          if (showFeedback) showToast('Ollama に接続できませんでした（起動確認してください）');
-          resolve([]);
-          return;
-        }
-        localLlmModelsLoaded = true;
-        if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
-          const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
-          localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
-        }
-        sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
-        if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
-        resolve(res.models);
-      });
-    });
-  }
-
-  function resolveFolderByAiPath(aiFolderStr) {
-    const raw = String(aiFolderStr || '').trim();
-    if (!raw || raw === '未分類') return null;
-    const exact = folders.find(f => getFolderFullPath(f.id) === raw);
-    if (exact) return exact;
-    const lastSeg = raw.split('/').pop().trim();
-    return folders.find(f => f.name === raw || f.name === lastSeg) || null;
-  }
-
-  async function classifySingleChannelWithLlm(chId, silent = false) {
-    if (!chId) return false;
-    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
-      if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
-      return false;
-    }
-    if (!localLlmSettings.model) {
-      await loadOllamaModels(false);
-    }
-    if (!localLlmSettings.model) {
-      if (!silent) showToast('Ollama モデルが見つかりません');
-      return false;
-    }
-    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
-      await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
-          resolve();
-        });
-      });
-    }
-    const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
-    const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
-
-    const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
-    });
-
-    if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
-      return false;
-    }
-
-    const matchedFolder = resolveFolderByAiPath(res.folder);
-    if (!matchedFolder) {
-      if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
-      return false;
-    }
-
-    const prev = assistScanByChannel.get(chId);
-    const belong = folders.filter(f => f.channelIds.includes(chId));
-    assistScanByChannel.set(chId, {
-      channelId: chId,
-      channelTitle: ch.title,
-      kind: belong.length === 0 ? 'new' : 'move',
-      currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-      folderId: matchedFolder.id,
-      folderPath: getFolderFullPath(matchedFolder.id),
-      folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
-      topWords,
-      aiReason: res.reason || '',
-      aiSuggested: true,
-      skipped: false
-    });
-    if (!silent) {
-      renderAssistScanResults();
-      showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
-    }
-    return true;
-  }
-
-  const manageLlmModelSelect = document.getElementById('manageLlmModelSelect');
-  if (manageLlmModelSelect) {
-    manageLlmModelSelect.addEventListener('change', (e) => {
-      localLlmSettings.model = e.target.value || '';
-      saveLocalLlmSettings();
-    });
-  }
-  const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
-  if (manageLlmEndpointInput) {
-    manageLlmEndpointInput.value = localLlmSettings.endpoint;
-    manageLlmEndpointInput.addEventListener('change', (e) => {
-      localLlmSettings.endpoint = (e.target.value || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
-      saveLocalLlmSettings();
-      loadOllamaModels(true);
-    });
-  }
-  const manageLlmRefreshBtn = document.getElementById('manageLlmRefreshBtn');
-  if (manageLlmRefreshBtn) {
-    manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
-  }
-
-  const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
-  if (manageLlmBatchBtn) {
-    manageLlmBatchBtn.addEventListener('click', async () => {
-      if (localLlmBatchRunning) {
-        localLlmBatchStopRequested = true;
-        return;
-      }
-      await loadOllamaModels(false);
-      if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
-        return;
-      }
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
-      });
-      if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
-        return;
-      }
-      localLlmBatchRunning = true;
-      localLlmBatchStopRequested = false;
-      manageLlmBatchBtn.textContent = '停止';
-      const progEl = document.getElementById('manageAssistProgress');
-      let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
-      }
-      localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
-      if (progEl) progEl.textContent = '';
-      renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
-    });
-  }
-
-  updateSearchMenuUI();
+        updateSearchMenuUI();
     }
 
     // 日付別検索表示中に「動画の対象」だけ切り替えた場合は、日付別表示のままフィルタを反映
@@ -10647,6 +9712,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---- 登録補助機能（設定タブ + フォルダ管理スキャン） ----
   const ASSIST_SETTINGS_KEY = 'tubeFolio_assist_settings';
   const ASSIST_CHANNEL_FEATURES_KEY = 'tubeFolio_assist_channel_features';
+  const ASSIST_SCAN_RESULTS_KEY = 'tubeFolio_assist_scan_results';
+  const ASSIST_AI_RESULTS_KEY = 'tubeFolio_assist_ai_results';
   var assistSettings = {
     enabled: false,
     folderKeywords: {},
@@ -10655,6 +9722,8 @@ document.addEventListener('DOMContentLoaded', () => {
     defaultMode: 'move'
   };
   var assistChannelFeatures = {};
+  var assistAiResults = {};
+  var assistAppliedScanMap = {};
   try {
     const rawAssist = localStorage.getItem(ASSIST_SETTINGS_KEY);
     if (rawAssist) {
@@ -10672,7 +9741,138 @@ document.addEventListener('DOMContentLoaded', () => {
       const pf = JSON.parse(rawFeat);
       if (pf && typeof pf === 'object') assistChannelFeatures = pf;
     }
+    const rawAi = localStorage.getItem(ASSIST_AI_RESULTS_KEY);
+    if (rawAi) {
+      const pai = JSON.parse(rawAi);
+      if (pai && typeof pai === 'object' && !Array.isArray(pai)) assistAiResults = pai;
+    }
   } catch (_) {}
+
+  function hydrateAssistScanByChannelFromObject(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+    const folderMap = new Map((Array.isArray(folders) ? folders : []).map(f => [f.id, f]));
+    assistScanByChannel.clear();
+    const pendingEntries = [];
+    Object.entries(obj).forEach(([chId, item]) => {
+      if (!chId || !item || typeof item !== 'object') return;
+      const itemTime = Number(item.updatedAt) || 0;
+      if (item.applied === true) {
+        const curApplied = assistAppliedScanMap[chId];
+        if (!curApplied || itemTime >= (Number(curApplied.updatedAt) || 0)) {
+          assistAppliedScanMap[chId] = {
+            channelId: chId,
+            folderId: item.folderId || '',
+            applied: true,
+            updatedAt: itemTime
+          };
+        }
+        return;
+      }
+      pendingEntries.push([chId, item, itemTime]);
+    });
+    pendingEntries.forEach(([chId, item, itemTime]) => {
+      const curApplied = assistAppliedScanMap[chId];
+      if (curApplied && (Number(curApplied.updatedAt) || 0) >= itemTime) return;
+      const targetFolder = item.folderId ? folderMap.get(item.folderId) : null;
+      if (!targetFolder) return;
+      if (Array.isArray(targetFolder.channelIds) && targetFolder.channelIds.includes(chId)) return;
+      assistScanByChannel.set(chId, {
+        ...item,
+        channelId: chId,
+        folderId: targetFolder.id,
+        folderPath: getFolderFullPath(targetFolder.id),
+        folderColor: targetFolder.color,
+        updatedAt: itemTime
+      });
+    });
+    if (typeof assistScanMatches !== 'undefined') {
+      assistScanMatches = Array.from(assistScanByChannel.values()).filter(m => !m.skipped);
+    }
+  }
+
+  try {
+    const rawScan = localStorage.getItem(ASSIST_SCAN_RESULTS_KEY);
+    if (rawScan) {
+      const ps = JSON.parse(rawScan);
+      hydrateAssistScanByChannelFromObject(ps);
+    }
+  } catch (_) {}
+
+  if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.get([
+      'tubeFolio_assist_channel_features',
+      'tubeFolio_assist_scan_results',
+      'tubeFolio_assist_ai_results'
+    ], (res) => {
+      if (chrome.runtime.lastError || !res) return;
+      if (res.tubeFolio_assist_channel_features && typeof res.tubeFolio_assist_channel_features === 'object') {
+        Object.entries(res.tubeFolio_assist_channel_features).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = assistChannelFeatures[cid];
+          const valTime = Number(val.updatedAt) || 0;
+          const curTime = Number(cur && cur.updatedAt) || 0;
+          if (!cur || valTime >= curTime) assistChannelFeatures[cid] = val;
+        });
+        try { localStorage.setItem(ASSIST_CHANNEL_FEATURES_KEY, JSON.stringify(assistChannelFeatures)); } catch (_) {}
+      }
+      if (res.tubeFolio_assist_ai_results && typeof res.tubeFolio_assist_ai_results === 'object') {
+        Object.entries(res.tubeFolio_assist_ai_results).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = assistAiResults[cid];
+          if (!cur || (Number(val.evaluatedAt) || 0) >= (Number(cur.evaluatedAt) || 0)) {
+            assistAiResults[cid] = val;
+          }
+        });
+        try { localStorage.setItem(ASSIST_AI_RESULTS_KEY, JSON.stringify(assistAiResults)); } catch (_) {}
+      }
+      if (res.tubeFolio_assist_scan_results && typeof res.tubeFolio_assist_scan_results === 'object') {
+        const merged = serializeAssistScanResults();
+        Object.entries(res.tubeFolio_assist_scan_results).forEach(([cid, val]) => {
+          if (!cid || !val || typeof val !== 'object') return;
+          const cur = merged[cid];
+          if (!cur || (Number(val.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+            merged[cid] = val;
+          }
+        });
+        hydrateAssistScanByChannelFromObject(merged);
+        try { localStorage.setItem(ASSIST_SCAN_RESULTS_KEY, JSON.stringify(serializeAssistScanResults())); } catch (_) {}
+      }
+    });
+  }
+
+  function serializeAssistScanResults() {
+    const out = {};
+    if (assistAppliedScanMap && typeof assistAppliedScanMap === 'object') {
+      Object.entries(assistAppliedScanMap).forEach(([chId, val]) => {
+        if (!chId || !val || typeof val !== 'object') return;
+        out[chId] = {
+          channelId: chId,
+          folderId: val.folderId || '',
+          applied: true,
+          updatedAt: Number(val.updatedAt) || Date.now()
+        };
+      });
+    }
+    assistScanByChannel.forEach((val, chId) => {
+      if (!chId || !val || typeof val !== 'object') return;
+      out[chId] = {
+        ...val,
+        updatedAt: Number(val.updatedAt) || Date.now()
+      };
+    });
+    return out;
+  }
+
+  function markAssistScanApplied(chId, folderId) {
+    if (!chId) return;
+    assistAppliedScanMap[chId] = {
+      channelId: chId,
+      folderId: folderId || '',
+      applied: true,
+      updatedAt: Date.now()
+    };
+    assistScanByChannel.delete(chId);
+  }
 
   function saveAssistSettings() {
     try { localStorage.setItem(ASSIST_SETTINGS_KEY, JSON.stringify(assistSettings)); } catch (_) {}
@@ -10681,6 +9881,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function saveAssistChannelFeatures() {
     try { localStorage.setItem(ASSIST_CHANNEL_FEATURES_KEY, JSON.stringify(assistChannelFeatures)); } catch (_) {}
+    if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_assist_channel_features: assistChannelFeatures }).catch(() => {});
+    }
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('assistChannelFeatures');
+  }
+
+  function saveAssistScanResults(skipDriveSync = false) {
+    const serialized = serializeAssistScanResults();
+    try { localStorage.setItem(ASSIST_SCAN_RESULTS_KEY, JSON.stringify(serialized)); } catch (_) {}
+    if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_assist_scan_results: serialized }).catch(() => {});
+    }
+    if (!skipDriveSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('assistScanResults');
+  }
+
+  function saveAssistAiResults(skipDriveSync = false) {
+    try { localStorage.setItem(ASSIST_AI_RESULTS_KEY, JSON.stringify(assistAiResults)); } catch (_) {}
+    if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_assist_ai_results: assistAiResults }).catch(() => {});
+    }
+    if (!skipDriveSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('assistAiResults');
   }
 
   function isChannelFolderLocked(chId) {
@@ -11436,13 +10657,17 @@ document.addEventListener('DOMContentLoaded', () => {
       })));
       if (progEl) progEl.textContent = `新規ch取得中 ${Math.min(i + batchSize, needFetch.length)} / ${needFetch.length}`;
     }
+    if (needFetch.length > 0 && typeof scheduleDriveSync === 'function') {
+      scheduleDriveSync('channelInsights');
+    }
 
+    const scanNow = Date.now();
     let savedNewFeatures = false;
     targets.forEach((ch) => {
       const belong = folders.filter(f => f.channelIds.includes(ch.id));
       const { best, topWords } = scoreChannelAgainstFolders(ch, activeFolders);
       if (topWords.length > 0 && !assistChannelFeatures[ch.id]) {
-        assistChannelFeatures[ch.id] = { topWords, matchedKeywords: [], csvFolder: '', csvScore: 0 };
+        assistChannelFeatures[ch.id] = { topWords, matchedKeywords: [], csvFolder: '', csvScore: 0, updatedAt: scanNow };
         savedNewFeatures = true;
       }
       if (!best) {
@@ -11464,14 +10689,56 @@ document.addEventListener('DOMContentLoaded', () => {
         folderColor: best.folder.color,
         score: best.score,
         hits: best.hits,
-        topWords
+        topWords,
+        updatedAt: scanNow
       });
     });
 
     if (savedNewFeatures) saveAssistChannelFeatures();
     assistScanMatches.sort((a, b) => b.score - a.score);
     assistScanByChannel.clear();
-    assistScanMatches.forEach(m => assistScanByChannel.set(m.channelId, m));
+    assistScanMatches.forEach(m => {
+      if (assistAppliedScanMap && assistAppliedScanMap[m.channelId]) delete assistAppliedScanMap[m.channelId];
+      assistScanByChannel.set(m.channelId, m);
+    });
+
+    // 既存のAI判定結果のうち、未ロックかつキーワード一致が無い（または低スコア）ものを候補へ引き継ぐ
+    if (assistAiResults && typeof assistAiResults === 'object') {
+      Object.entries(assistAiResults).forEach(([chId, ai]) => {
+        if (!ai || ai.status !== 'matched' || !ai.folderId) return;
+        if (isChannelFolderLocked(chId)) return;
+        const targetFolder = getFolder(ai.folderId);
+        if (!targetFolder) return;
+        const belong = folders.filter(f => f.channelIds.includes(chId));
+        if (belong.length === 1 && belong[0].id === targetFolder.id) return;
+        const existing = assistScanByChannel.get(chId);
+        if (existing && existing.score >= 10) return;
+        const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
+        const feat = assistChannelFeatures[chId] || null;
+        const topWords = (feat && Array.isArray(feat.topWords)) ? feat.topWords : [];
+        const mergedItem = {
+          channelId: chId,
+          channelTitle: ch.title,
+          kind: belong.length === 0 ? 'new' : 'move',
+          currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
+          folderId: targetFolder.id,
+          folderPath: getFolderFullPath(targetFolder.id),
+          folderColor: targetFolder.color,
+          score: existing ? existing.score : 0,
+          hits: existing ? existing.hits : [],
+          topWords,
+          aiReason: ai.reason || '',
+          aiSuggested: true,
+          skipped: false,
+          updatedAt: Number(ai.evaluatedAt) || scanNow
+        };
+        assistScanByChannel.set(chId, mergedItem);
+      });
+      assistScanMatches = Array.from(assistScanByChannel.values()).filter(m => !m.skipped);
+      assistScanMatches.sort((a, b) => b.score - a.score);
+    }
+
+    saveAssistScanResults();
     assistScanRunning = false;
     if (progEl) progEl.textContent = '';
     if (assistScanMatches.length > 0) {
@@ -11613,10 +10880,11 @@ document.addEventListener('DOMContentLoaded', () => {
       targets.forEach((m) => {
         applyAssistMatchItem(m, mode, true);
         appliedIds.add(m.channelId);
-        assistScanByChannel.delete(m.channelId);
+        markAssistScanApplied(m.channelId, m.folderId);
       });
       saveFolders();
       assistScanMatches = assistScanMatches.filter(m => !appliedIds.has(m.channelId));
+      saveAssistScanResults();
       if (folderPageMode === 'manage') {
         updateFolderSidebarTree();
       } else {
@@ -11629,9 +10897,162 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // スキャンタグ（上位単語ピル）のマウスオーバー日本語翻訳ツールチップ
+  const ASSIST_TAG_TRANS_CACHE_KEY = 'tubeFolio_assist_tag_trans_cache';
+  const assistTagTransCache = new Map();
+  try {
+    const rawTagTrans = JSON.parse(localStorage.getItem(ASSIST_TAG_TRANS_CACHE_KEY) || 'null');
+    if (rawTagTrans && typeof rawTagTrans === 'object' && !Array.isArray(rawTagTrans)) {
+      Object.entries(rawTagTrans).forEach(([k, v]) => {
+        if (k && v && typeof v === 'object') assistTagTransCache.set(k, v);
+      });
+    }
+  } catch (_) {}
+
+  function saveAssistTagTransCache() {
+    try {
+      while (assistTagTransCache.size > 500) {
+        const firstKey = assistTagTransCache.keys().next().value;
+        if (firstKey === undefined) break;
+        assistTagTransCache.delete(firstKey);
+      }
+      localStorage.setItem(ASSIST_TAG_TRANS_CACHE_KEY, JSON.stringify(Object.fromEntries(assistTagTransCache)));
+    } catch (_) {}
+  }
+
+  function classifyTagLanguageCandidate(word) {
+    const w = String(word || '').trim();
+    if (!w) return 'none';
+    if (/[\u3040-\u309F\u30A0-\u30FF]/.test(w)) return 'ja';
+    if (/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/.test(w)) return 'ko';
+    if (/[A-Za-z]/.test(w)) return 'en';
+    if (/^[\u4E00-\u9FFF\u3400-\u4DBF]+$/.test(w)) return 'cjk';
+    return 'none';
+  }
+
+  function getTagLangBadgeLabel(lang, fallbackKind) {
+    const l = String(lang || '').toLowerCase();
+    if (l.startsWith('en')) return '英語';
+    if (l.startsWith('ko')) return '韓国語';
+    if (l.startsWith('zh')) return '中国語';
+    if (fallbackKind === 'en') return '英語';
+    if (fallbackKind === 'ko') return '韓国語';
+    return l ? l.toUpperCase() : '翻訳';
+  }
+
+  let assistTagTransTooltipEl = null;
+  function getAssistTagTransTooltip() {
+    if (assistTagTransTooltipEl && document.body.contains(assistTagTransTooltipEl)) return assistTagTransTooltipEl;
+    assistTagTransTooltipEl = document.createElement('div');
+    assistTagTransTooltipEl.id = 'assistTagTransTooltip';
+    assistTagTransTooltipEl.className = 'fixed z-[140] pointer-events-none hidden px-2.5 py-1.5 rounded-lg shadow-xl border border-stone-200 dark:border-stone-700 bg-white/95 dark:bg-stone-900/95 text-xs text-stone-800 dark:text-stone-100 backdrop-blur-sm max-w-[280px]';
+    document.body.appendChild(assistTagTransTooltipEl);
+    return assistTagTransTooltipEl;
+  }
+
+  function positionAssistTagTransTooltip(anchorEl) {
+    const tip = getAssistTagTransTooltip();
+    if (!anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    tip.classList.remove('hidden');
+    const tipRect = tip.getBoundingClientRect();
+    const margin = 8;
+    let top = rect.top - tipRect.height - 6;
+    if (top < margin) top = rect.bottom + 6;
+    let left = rect.left + (rect.width - tipRect.width) / 2;
+    left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+    tip.style.top = `${Math.round(top)}px`;
+    tip.style.left = `${Math.round(left)}px`;
+  }
+
+  function showAssistTagTransTooltip(anchorEl, badgeLabel, text, isLoading = false) {
+    const tip = getAssistTagTransTooltip();
+    tip.innerHTML = `<div class="flex items-center gap-1.5 leading-snug"><span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold flex-shrink-0">${escapeHtml(badgeLabel)}</span><span class="${isLoading ? 'text-stone-400 dark:text-stone-500' : 'font-medium'} break-words">${escapeHtml(text)}</span></div>`;
+    positionAssistTagTransTooltip(anchorEl);
+  }
+
+  function hideAssistTagTransTooltip() {
+    if (assistTagTransTooltipEl) assistTagTransTooltipEl.classList.add('hidden');
+  }
+
   // チャンネル管理テーブルの統合イベント（🔒固定 / 提案フォルダ変更 / 適用 / スキップ / 上位単語トグル / 手動削除時自動固定）
   const manageTbodyLock = document.getElementById('manageChannelTableBody');
   if (manageTbodyLock) {
+    let activeTagHoverEl = null;
+    let tagHoverTimer = null;
+
+    const clearTagHoverState = () => {
+      if (tagHoverTimer) {
+        clearTimeout(tagHoverTimer);
+        tagHoverTimer = null;
+      }
+      activeTagHoverEl = null;
+      hideAssistTagTransTooltip();
+    };
+
+    manageTbodyLock.addEventListener('mouseover', (e) => {
+      const btn = e.target.closest('[data-assist-row-add-word]');
+      if (!btn) return;
+      if (activeTagHoverEl === btn) return;
+      if (tagHoverTimer) {
+        clearTimeout(tagHoverTimer);
+        tagHoverTimer = null;
+      }
+      activeTagHoverEl = btn;
+      const word = String(btn.getAttribute('data-assist-row-add-word') || '').trim();
+      const kind = classifyTagLanguageCandidate(word);
+      if (kind === 'ja' || kind === 'none') {
+        hideAssistTagTransTooltip();
+        return;
+      }
+      const cacheKey = word.toLowerCase();
+      const cached = assistTagTransCache.get(cacheKey);
+      tagHoverTimer = setTimeout(() => {
+        tagHoverTimer = null;
+        if (activeTagHoverEl !== btn || !document.body.contains(btn)) return;
+        if (cached) {
+          if (cached.isForeign && cached.translated && cached.translated.toLowerCase() !== cacheKey) {
+            showAssistTagTransTooltip(btn, getTagLangBadgeLabel(cached.lang, kind), cached.translated, false);
+          } else {
+            hideAssistTagTransTooltip();
+          }
+          return;
+        }
+        if (kind === 'en' || kind === 'ko') {
+          showAssistTagTransTooltip(btn, getTagLangBadgeLabel('', kind), '翻訳中...', true);
+        }
+        if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+        chrome.runtime.sendMessage({ action: 'TRANSLATE_TO_JA', text: word }, (res) => {
+          if (chrome.runtime.lastError || !res || !res.success) {
+            if (activeTagHoverEl === btn) hideAssistTagTransTooltip();
+            return;
+          }
+          const lang = String(res.detectedLang || '').toLowerCase();
+          const translated = String(res.translated || '').trim();
+          const isSupportedForeign = lang.startsWith('en') || lang.startsWith('ko') || lang.startsWith('zh') || (kind === 'en' || kind === 'ko');
+          const isForeign = !!(isSupportedForeign && lang !== 'ja' && translated && translated.toLowerCase() !== cacheKey);
+          assistTagTransCache.set(cacheKey, { translated, lang, isForeign });
+          saveAssistTagTransCache();
+          if (activeTagHoverEl === btn && document.body.contains(btn)) {
+            if (isForeign) {
+              showAssistTagTransTooltip(btn, getTagLangBadgeLabel(lang, kind), translated, false);
+            } else {
+              hideAssistTagTransTooltip();
+            }
+          }
+        });
+      }, 150);
+    });
+
+    manageTbodyLock.addEventListener('mouseout', (e) => {
+      const btn = e.target.closest('[data-assist-row-add-word]');
+      if (!btn) return;
+      if (e.relatedTarget && btn.contains(e.relatedTarget)) return;
+      if (activeTagHoverEl === btn) clearTagHoverState();
+    });
+
+    window.addEventListener('scroll', clearTagHoverState, true);
+
     manageTbodyLock.addEventListener('change', (e) => {
       const rowSel = e.target.closest('[data-assist-row-folder]');
       if (rowSel) {
@@ -11644,6 +11065,8 @@ document.addEventListener('DOMContentLoaded', () => {
           m.folderPath = getFolderFullPath(f.id);
           m.folderColor = f.color;
           m.manualChanged = true;
+          m.updatedAt = Date.now();
+          saveAssistScanResults();
           renderManageChannelTable();
         }
       }
@@ -11664,8 +11087,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!m) return;
         const mode = 'move';
         applyAssistMatchItem(m, mode, false);
-        assistScanByChannel.delete(chId);
+        markAssistScanApplied(chId, m.folderId);
         assistScanMatches = assistScanMatches.filter(x => x.channelId !== chId);
+        saveAssistScanResults();
         renderAssistScanResults();
         showToast(`「${m.channelTitle}」を「${m.folderPath}」へ適用しました`);
         return;
@@ -11675,7 +11099,11 @@ document.addEventListener('DOMContentLoaded', () => {
         e.stopPropagation();
         const chId = skipBtn.getAttribute('data-assist-skip-ch');
         const m = assistScanByChannel.get(chId);
-        if (m) m.skipped = true;
+        if (m) {
+          m.skipped = true;
+          m.updatedAt = Date.now();
+          saveAssistScanResults();
+        }
         renderAssistScanResults();
         return;
       }
@@ -11805,7 +11233,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // ローカル LLM (Ollama) 連携
   // =====================================================================
   const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '' };
+  const LLM_SCORE_RANGE_OPTIONS = ['0-10', '11-20', '21-30', '31-40', '41-50', '51-60', '61-70', '71-80', '81-90', '91-100', '101+', 'all'];
+  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '', scoreThreshold: '0-10' };
   let localLlmModelsLoaded = false;
   let localLlmBatchRunning = false;
   let localLlmBatchStopRequested = false;
@@ -11815,6 +11244,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (rawLlm && typeof rawLlm === 'object') {
       if (typeof rawLlm.endpoint === 'string' && rawLlm.endpoint.trim()) localLlmSettings.endpoint = rawLlm.endpoint.trim();
       if (typeof rawLlm.model === 'string') localLlmSettings.model = rawLlm.model;
+      if (typeof rawLlm.scoreThreshold === 'string' && LLM_SCORE_RANGE_OPTIONS.includes(rawLlm.scoreThreshold)) {
+        localLlmSettings.scoreThreshold = rawLlm.scoreThreshold;
+      }
     }
   } catch (_) {}
 
@@ -11911,13 +11343,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const matchedFolder = resolveFolderByAiPath(res.folder);
+    const now = Date.now();
     if (!matchedFolder) {
+      assistAiResults[chId] = {
+        folderId: '',
+        folderName: res.folder || '未分類',
+        folderPath: '',
+        reason: res.reason || '',
+        status: 'unassigned',
+        model: localLlmSettings.model,
+        evaluatedAt: now
+      };
+      saveAssistAiResults(silent);
       if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
       return false;
     }
 
+    assistAiResults[chId] = {
+      folderId: matchedFolder.id,
+      folderName: matchedFolder.name,
+      folderPath: getFolderFullPath(matchedFolder.id),
+      reason: res.reason || '',
+      status: 'matched',
+      model: localLlmSettings.model,
+      evaluatedAt: now
+    };
+    saveAssistAiResults(silent);
+
     const prev = assistScanByChannel.get(chId);
     const belong = folders.filter(f => f.channelIds.includes(chId));
+    if (assistAppliedScanMap && assistAppliedScanMap[chId]) delete assistAppliedScanMap[chId];
     assistScanByChannel.set(chId, {
       channelId: chId,
       channelTitle: ch.title,
@@ -11931,8 +11386,10 @@ document.addEventListener('DOMContentLoaded', () => {
       topWords,
       aiReason: res.reason || '',
       aiSuggested: true,
-      skipped: false
+      skipped: false,
+      updatedAt: now
     });
+    saveAssistScanResults(silent);
     if (!silent) {
       renderAssistScanResults();
       showToast(`✨ AI提案: 「${getFolderFullPath(matchedFolder.id)}」`);
@@ -11944,6 +11401,14 @@ document.addEventListener('DOMContentLoaded', () => {
   if (manageLlmModelSelect) {
     manageLlmModelSelect.addEventListener('change', (e) => {
       localLlmSettings.model = e.target.value || '';
+      saveLocalLlmSettings();
+    });
+  }
+  const manageLlmScoreThresholdSelect = document.getElementById('manageLlmScoreThresholdSelect');
+  if (manageLlmScoreThresholdSelect) {
+    manageLlmScoreThresholdSelect.value = localLlmSettings.scoreThreshold || '0-10';
+    manageLlmScoreThresholdSelect.addEventListener('change', (e) => {
+      localLlmSettings.scoreThreshold = e.target.value || '0-10';
       saveLocalLlmSettings();
     });
   }
@@ -11973,13 +11438,27 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('Ollama に接続できませんでした');
         return;
       }
+      const thresholdSel = document.getElementById('manageLlmScoreThresholdSelect');
+      const thresholdVal = (thresholdSel && thresholdSel.value) || localLlmSettings.scoreThreshold || '0-10';
+      const isAll = thresholdVal === 'all';
+      const isOver101 = thresholdVal === '101+';
+      const [minS, maxS] = (!isAll && !isOver101) ? thresholdVal.split('-').map(Number) : [0, Infinity];
       const targets = getFilteredManageChannels().filter((ch) => {
         if (isChannelFolderLocked(ch.id)) return false;
+        if (assistAiResults && assistAiResults[ch.id]) return false;
         const cand = assistScanByChannel.get(ch.id);
-        return !cand || cand.skipped || cand.score < 10;
+        if (cand && (cand.aiSuggested || cand.skipped)) return false;
+        if (isAll) return true;
+        if (isOver101) return !!cand && (Number(cand.score) || 0) >= 101;
+        if (!cand) return minS === 0;
+        const sc = Number(cand.score) || 0;
+        return sc >= minS && sc <= maxS;
       });
       if (targets.length === 0) {
-        showToast('AI判定の対象（未固定の低スコア・未一致チャンネル）がありません');
+        const condLabel = (thresholdSel && thresholdSel.selectedOptions && thresholdSel.selectedOptions[0])
+          ? thresholdSel.selectedOptions[0].textContent
+          : thresholdVal;
+        showToast(`AI判定の対象（${condLabel}・未判定）がありません（判定済みはスキップされます）`);
         return;
       }
       localLlmBatchRunning = true;
@@ -11997,6 +11476,8 @@ document.addEventListener('DOMContentLoaded', () => {
       localLlmBatchRunning = false;
       manageLlmBatchBtn.textContent = '✨ AI判定';
       if (progEl) progEl.textContent = '';
+      saveAssistAiResults(false);
+      saveAssistScanResults(false);
       renderAssistScanResults();
       showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
     });

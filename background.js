@@ -3539,7 +3539,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         const translated = Array.isArray(data && data[0])
           ? data[0].map(seg => (Array.isArray(seg) && seg[0]) ? seg[0] : '').join('')
           : text;
-        sendResponse({ success: true, translated: translated || text });
+        const detectedLang = (Array.isArray(data) && typeof data[2] === 'string') ? data[2] : '';
+        sendResponse({ success: true, translated: translated || text, detectedLang });
       })
       .catch(() => sendResponse({ success: false, translated: text }));
     return true;
@@ -4501,8 +4502,14 @@ function normalizeSyncData(raw) {
     notificationHistory: Array.isArray(src.notificationHistory) ? src.notificationHistory.slice(0, 100) : [],
     assistSettings: src.assistSettings && typeof src.assistSettings === 'object' ? {
       enabled: !!src.assistSettings.enabled,
-      folderKeywords: src.assistSettings.folderKeywords && typeof src.assistSettings.folderKeywords === 'object' ? src.assistSettings.folderKeywords : {}
+      folderKeywords: src.assistSettings.folderKeywords && typeof src.assistSettings.folderKeywords === 'object' ? src.assistSettings.folderKeywords : {},
+      lockedChannelIds: Array.isArray(src.assistSettings.lockedChannelIds) ? Array.from(new Set(src.assistSettings.lockedChannelIds.filter(Boolean))) : [],
+      autoLockOnManualMove: src.assistSettings.autoLockOnManualMove !== false,
+      defaultMode: src.assistSettings.defaultMode === 'add' ? 'add' : 'move'
     } : null,
+    assistChannelFeatures: src.assistChannelFeatures && typeof src.assistChannelFeatures === 'object' && !Array.isArray(src.assistChannelFeatures) ? src.assistChannelFeatures : {},
+    assistScanResults: src.assistScanResults && typeof src.assistScanResults === 'object' && !Array.isArray(src.assistScanResults) ? src.assistScanResults : {},
+    assistAiResults: src.assistAiResults && typeof src.assistAiResults === 'object' && !Array.isArray(src.assistAiResults) ? src.assistAiResults : {},
     tagStore: src.tagStore && typeof src.tagStore === 'object' ? normalizeTagStore(src.tagStore) : null,
     channelInsights: src.channelInsights && typeof src.channelInsights === 'object' && !Array.isArray(src.channelInsights) ? src.channelInsights : {},
     generalSettings: src.generalSettings && typeof src.generalSettings === 'object' ? src.generalSettings : null
@@ -4526,13 +4533,68 @@ function mergeChannelInsights(insA, insB) {
   return out;
 }
 
+function mergeAssistChannelFeatures(mapA, mapB) {
+  const out = {};
+  const applyMap = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    Object.entries(src).forEach(([cid, val]) => {
+      if (!cid || !val || typeof val !== 'object') return;
+      const cur = out[cid];
+      const valTime = Number(val.updatedAt) || 0;
+      const curTime = Number(cur && cur.updatedAt) || 0;
+      const valWords = Array.isArray(val.topWords) ? val.topWords.length : 0;
+      const curWords = Array.isArray(cur && cur.topWords) ? cur.topWords.length : 0;
+      if (!cur || valTime > curTime || (valTime === curTime && valWords >= curWords)) {
+        out[cid] = val;
+      }
+    });
+  };
+  applyMap(mapA);
+  applyMap(mapB);
+  return out;
+}
+
+function mergeAssistScanResults(mapA, mapB) {
+  const out = {};
+  const applyMap = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    Object.entries(src).forEach(([cid, val]) => {
+      if (!cid || !val || typeof val !== 'object') return;
+      const cur = out[cid];
+      if (!cur || (Number(val.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+        out[cid] = val;
+      }
+    });
+  };
+  applyMap(mapA);
+  applyMap(mapB);
+  return out;
+}
+
+function mergeAssistAiResults(mapA, mapB) {
+  const out = {};
+  const applyMap = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    Object.entries(src).forEach(([cid, val]) => {
+      if (!cid || !val || typeof val !== 'object') return;
+      const cur = out[cid];
+      if (!cur || (Number(val.evaluatedAt) || 0) >= (Number(cur.evaluatedAt) || 0)) {
+        out[cid] = val;
+      }
+    });
+  };
+  applyMap(mapA);
+  applyMap(mapB);
+  return out;
+}
+
 function isSyncDataEmpty(data) {
   const d = normalizeSyncData(data);
   const tagCount = d.tagStore && d.tagStore.tags ? Object.keys(d.tagStore.tags).length : 0;
   const assistKwCount = d.assistSettings && d.assistSettings.folderKeywords
     ? Object.values(d.assistSettings.folderKeywords).filter(arr => Array.isArray(arr) && arr.length > 0).length
     : 0;
-  return d.folders.length === 0 && d.playlistOrder.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0 && assistKwCount === 0;
+  return d.folders.length === 0 && d.playlistOrder.length === 0 && d.bookmarks.length === 0 && Object.keys(d.bookmarkVideos).length === 0 && d.customVideos.length === 0 && d.notifyChannelIds.length === 0 && d.notifyKeywords.length === 0 && d.notificationHistory.length === 0 && tagCount === 0 && assistKwCount === 0 && Object.keys(d.channelInsights || {}).length === 0 && Object.keys(d.assistChannelFeatures || {}).length === 0 && Object.keys(d.assistScanResults || {}).length === 0 && Object.keys(d.assistAiResults || {}).length === 0;
 }
 
 function mergeTagStores(storeA, storeB, preferSide = 'latest') {
@@ -4610,9 +4672,14 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
     if (f && f.id && !folderMap.has(f.id)) {
       const rf = remoteFolderById.get(f.id);
       const fallbackImg = (remote.folderIcons && remote.folderIcons[f.id]) || (rf && rf.iconImage) || null;
-      const mergedFolder = (!f.iconImage && fallbackImg)
-        ? { ...f, iconImage: fallbackImg }
-        : f;
+      const localChIds = Array.isArray(f.channelIds) ? f.channelIds : [];
+      const remoteChIds = (rf && Array.isArray(rf.channelIds)) ? rf.channelIds : [];
+      const mergedChIds = Array.from(new Set([...localChIds, ...remoteChIds]));
+      const mergedFolder = {
+        ...f,
+        channelIds: mergedChIds,
+        ...(!f.iconImage && fallbackImg ? { iconImage: fallbackImg } : {})
+      };
       folderMap.set(f.id, mergedFolder);
       mergedFolders.push(mergedFolder);
       if (mergedFolder.iconImage && String(mergedFolder.iconImage).startsWith('data:image/')) {
@@ -4675,9 +4742,14 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
       const rArr = Array.isArray(rFk[fid]) ? rFk[fid] : [];
       mergedFk[fid] = Array.from(new Set([...lArr, ...rArr]));
     });
+    const lLocked = (local.assistSettings && Array.isArray(local.assistSettings.lockedChannelIds)) ? local.assistSettings.lockedChannelIds : [];
+    const rLocked = (remote.assistSettings && Array.isArray(remote.assistSettings.lockedChannelIds)) ? remote.assistSettings.lockedChannelIds : [];
     mergedAssistSettings = {
       enabled: local.assistSettings ? !!local.assistSettings.enabled : !!(remote.assistSettings && remote.assistSettings.enabled),
-      folderKeywords: mergedFk
+      folderKeywords: mergedFk,
+      lockedChannelIds: Array.from(new Set([...lLocked, ...rLocked])),
+      autoLockOnManualMove: local.assistSettings ? (local.assistSettings.autoLockOnManualMove !== false) : (remote.assistSettings ? (remote.assistSettings.autoLockOnManualMove !== false) : true),
+      defaultMode: (local.assistSettings && local.assistSettings.defaultMode === 'add') || (remote.assistSettings && remote.assistSettings.defaultMode === 'add') ? 'add' : 'move'
     };
   }
 
@@ -4699,6 +4771,9 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
     notifySettings: mergedNotifySettings,
     notificationHistory: mergedNotificationHistory,
     assistSettings: mergedAssistSettings,
+    assistChannelFeatures: mergeAssistChannelFeatures(local.assistChannelFeatures, remote.assistChannelFeatures),
+    assistScanResults: mergeAssistScanResults(local.assistScanResults, remote.assistScanResults),
+    assistAiResults: mergeAssistAiResults(local.assistAiResults, remote.assistAiResults),
     tagStore: mergedTagStore,
     channelInsights: mergeChannelInsights(local.channelInsights, remote.channelInsights),
     generalSettings: local.generalSettings || remote.generalSettings || null
@@ -4721,9 +4796,33 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
   if (storedTagStore) {
     effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
   }
-  const storedInsWrap = await chrome.storage.local.get(['tubeFolio_channel_insights']).catch(() => ({}));
+  const storedInsWrap = await chrome.storage.local.get([
+    'tubeFolio_channel_insights',
+    'tubeFolio_folders',
+    'tubeFolio_folder_icons',
+    'tubeFolio_assist_channel_features',
+    'tubeFolio_assist_scan_results',
+    'tubeFolio_assist_ai_results'
+  ]).catch(() => ({}));
   const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
   effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
+    effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
+  }
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
+    effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
+  }
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
+    effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+  }
+  if (storedInsWrap && Array.isArray(storedInsWrap.tubeFolio_folders)) {
+    const storedIcons = (storedInsWrap.tubeFolio_folder_icons && typeof storedInsWrap.tubeFolio_folder_icons === 'object') ? storedInsWrap.tubeFolio_folder_icons : {};
+    effectiveLocal.folderIcons = { ...(effectiveLocal.folderIcons || {}), ...storedIcons };
+    effectiveLocal.folders = storedInsWrap.tubeFolio_folders.filter(f => f && f.id && f.name).map(f => {
+      if (!f.iconImage && effectiveLocal.folderIcons[f.id]) return { ...f, iconImage: effectiveLocal.folderIcons[f.id] };
+      return f;
+    });
+  }
   const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
 
   try {
@@ -4767,7 +4866,10 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
         counts: {
           folders: effectiveLocal.folders.length,
           bookmarks: effectiveLocal.bookmarks.length,
-          customVideos: effectiveLocal.customVideos.length
+          customVideos: effectiveLocal.customVideos.length,
+          insights: Object.keys(effectiveLocal.channelInsights || {}).length,
+          features: Object.keys(effectiveLocal.assistChannelFeatures || {}).length,
+          aiResults: Object.keys(effectiveLocal.assistAiResults || {}).length
         }
       },
       remote: {
@@ -4776,8 +4878,11 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
         counts: remoteData ? {
           folders: remoteData.folders.length,
           bookmarks: remoteData.bookmarks.length,
-          customVideos: remoteData.customVideos.length
-        } : { folders: 0, bookmarks: 0, customVideos: 0 }
+          customVideos: remoteData.customVideos.length,
+          insights: Object.keys(remoteData.channelInsights || {}).length,
+          features: Object.keys(remoteData.assistChannelFeatures || {}).length,
+          aiResults: Object.keys(remoteData.assistAiResults || {}).length
+        } : { folders: 0, bookmarks: 0, customVideos: 0, insights: 0, features: 0, aiResults: 0 }
       }
     };
   } catch (err) {
@@ -4830,10 +4935,35 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
   if (storedTagStore) {
     effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
   }
-  const storedInsWrap = await chrome.storage.local.get(['tubeFolio_channel_insights']).catch(() => ({}));
+  const storedInsWrap = await chrome.storage.local.get([
+    'tubeFolio_channel_insights',
+    'tubeFolio_folders',
+    'tubeFolio_folder_icons',
+    'tubeFolio_assist_channel_features',
+    'tubeFolio_assist_scan_results',
+    'tubeFolio_assist_ai_results'
+  ]).catch(() => ({}));
   const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
   effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
+    effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
+  }
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
+    effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
+  }
+  if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
+    effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+  }
+  if (storedInsWrap && Array.isArray(storedInsWrap.tubeFolio_folders)) {
+    const storedIcons = (storedInsWrap.tubeFolio_folder_icons && typeof storedInsWrap.tubeFolio_folder_icons === 'object') ? storedInsWrap.tubeFolio_folder_icons : {};
+    effectiveLocal.folderIcons = { ...(effectiveLocal.folderIcons || {}), ...storedIcons };
+    effectiveLocal.folders = storedInsWrap.tubeFolio_folders.filter(f => f && f.id && f.name).map(f => {
+      if (!f.iconImage && effectiveLocal.folderIcons[f.id]) return { ...f, iconImage: effectiveLocal.folderIcons[f.id] };
+      return f;
+    });
+  }
   const effectiveLocalUpdatedAt = localUpdatedAt || meta.localUpdatedAt || snapshot.updatedAt || null;
+  const startLocalUpdatedAt = meta.localUpdatedAt || null;
   const deviceId = await getOrCreateDeviceId();
 
   try {
@@ -4859,6 +4989,9 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     const tagPrefer = mode === 'push' ? 'local' : (mode === 'pull' ? 'remote' : 'latest');
     const mergedShared = remoteData ? mergeSyncPayloads(effectiveLocal, remoteData, tagPrefer) : null;
     const mergedAssist = mergedShared ? mergedShared.assistSettings : effectiveLocal.assistSettings;
+    const mergedAssistFeatures = mergedShared ? mergedShared.assistChannelFeatures : effectiveLocal.assistChannelFeatures;
+    const mergedAssistScanResults = mergedShared ? mergedShared.assistScanResults : effectiveLocal.assistScanResults;
+    const mergedAssistAiResults = mergedShared ? mergedShared.assistAiResults : effectiveLocal.assistAiResults;
     const mergedTags = mergedShared ? mergedShared.tagStore : effectiveLocal.tagStore;
     const mergedInsights = mergedShared ? mergedShared.channelInsights : effectiveLocal.channelInsights;
 
@@ -4869,6 +5002,9 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       const dataToPush = {
         ...effectiveLocal,
         assistSettings: mergedAssist,
+        assistChannelFeatures: mergedAssistFeatures,
+        assistScanResults: mergedAssistScanResults,
+        assistAiResults: mergedAssistAiResults,
         tagStore: mergedTags,
         channelInsights: mergedInsights
       };
@@ -4892,12 +5028,18 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       const dataToApply = {
         ...remoteData,
         assistSettings: mergedAssist,
+        assistChannelFeatures: mergedAssistFeatures,
+        assistScanResults: mergedAssistScanResults,
+        assistAiResults: mergedAssistAiResults,
         tagStore: mergedTags,
         channelInsights: mergedInsights
       };
       const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
         JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
-        Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length;
+        Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
+        Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
+        Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
+        Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
       if (needsDriveUpdate) {
         const uploaded = await driveUploadSyncFile(token, fileId, {
           version: 1,
@@ -4909,9 +5051,42 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       }
       actionTaken = 'pulled';
       appliedData = dataToApply;
+      const effectiveAppliedAt = needsDriveUpdate ? nowIso : (remoteUpdatedAt || nowIso);
       await chrome.storage.local.set({
-        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt || nowIso, data: dataToApply },
-        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: (needsDriveUpdate ? nowIso : (remoteUpdatedAt || nowIso)), localUpdatedAt: remoteUpdatedAt || nowIso, dirty: false, deviceId, lastError: '' }
+        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveAppliedAt, data: dataToApply },
+        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveAppliedAt, localUpdatedAt: effectiveAppliedAt, dirty: false, deviceId, lastError: '' }
+      });
+    } else if (mode === 'merge') {
+      const mergedPayloadData = mergedShared ? {
+        ...effectiveLocal,
+        ...mergedShared,
+        assistSettings: mergedAssist,
+        assistChannelFeatures: mergedAssistFeatures,
+        assistScanResults: mergedAssistScanResults,
+        assistAiResults: mergedAssistAiResults,
+        tagStore: mergedTags,
+        channelInsights: mergedInsights
+      } : {
+        ...effectiveLocal,
+        assistSettings: mergedAssist,
+        assistChannelFeatures: mergedAssistFeatures,
+        assistScanResults: mergedAssistScanResults,
+        assistAiResults: mergedAssistAiResults,
+        tagStore: mergedTags,
+        channelInsights: mergedInsights
+      };
+      const uploaded = await driveUploadSyncFile(token, fileId, {
+        version: 1,
+        updatedAt: nowIso,
+        deviceId,
+        data: mergedPayloadData
+      });
+      fileId = uploaded.id || fileId;
+      actionTaken = 'merged';
+      appliedData = mergedPayloadData;
+      await chrome.storage.local.set({
+        [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: mergedPayloadData },
+        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: nowIso, localUpdatedAt: nowIso, dirty: false, deviceId, lastError: '' }
       });
     } else {
       // auto モード
@@ -4919,7 +5094,11 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
         const dataToPush = {
           ...effectiveLocal,
           assistSettings: mergedAssist,
-          tagStore: mergedTags
+          assistChannelFeatures: mergedAssistFeatures,
+          assistScanResults: mergedAssistScanResults,
+          assistAiResults: mergedAssistAiResults,
+          tagStore: mergedTags,
+          channelInsights: mergedInsights
         };
         if (!isSyncDataEmpty(dataToPush)) {
           const uploaded = await driveUploadSyncFile(token, fileId, {
@@ -4940,7 +5119,11 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
         const dataToApply = {
           ...remoteData,
           assistSettings: mergedAssist,
-          tagStore: mergedTags
+          assistChannelFeatures: mergedAssistFeatures,
+          assistScanResults: mergedAssistScanResults,
+          assistAiResults: mergedAssistAiResults,
+          tagStore: mergedTags,
+          channelInsights: mergedInsights
         };
         actionTaken = 'pulled';
         appliedData = dataToApply;
@@ -4952,33 +5135,83 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
         const localTime = effectiveLocalUpdatedAt ? (Date.parse(effectiveLocalUpdatedAt) || 0) : 0;
         const remoteTime = remoteUpdatedAt ? (Date.parse(remoteUpdatedAt) || 0) : 0;
         if (remoteTime > localTime + 1000) {
-          const dataToApply = {
-            ...remoteData,
-            assistSettings: mergedAssist,
-            tagStore: mergedTags
-          };
-          const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
-            JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags);
-          if (needsDriveUpdate) {
+          if (meta.dirty && mergedShared) {
+            const mergedPayloadData = {
+              ...effectiveLocal,
+              folders: mergedShared.folders,
+              folderIcons: mergedShared.folderIcons,
+              assistSettings: mergedAssist,
+              assistChannelFeatures: mergedAssistFeatures,
+              assistScanResults: mergedAssistScanResults,
+              assistAiResults: mergedAssistAiResults,
+              tagStore: mergedTags,
+              channelInsights: mergedInsights
+            };
+            const latestMetaWrap = await chrome.storage.local.get([DRIVE_KEYS.META]).catch(() => ({}));
+            const latestMeta = (latestMetaWrap && latestMetaWrap[DRIVE_KEYS.META]) || {};
+            if (latestMeta.localUpdatedAt && latestMeta.localUpdatedAt !== startLocalUpdatedAt) {
+              return { success: true, actionTaken: 'skipped_local_dirty' };
+            }
             const uploaded = await driveUploadSyncFile(token, fileId, {
               version: 1,
               updatedAt: nowIso,
               deviceId,
-              data: dataToApply
+              data: mergedPayloadData
             });
             fileId = uploaded.id || fileId;
+            actionTaken = 'merged';
+            appliedData = mergedPayloadData;
+            await chrome.storage.local.set({
+              [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: mergedPayloadData },
+              [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: nowIso, localUpdatedAt: nowIso, dirty: false, deviceId, lastError: '' }
+            });
+          } else {
+            const dataToApply = {
+              ...remoteData,
+              assistSettings: mergedAssist,
+              assistChannelFeatures: mergedAssistFeatures,
+              assistScanResults: mergedAssistScanResults,
+              assistAiResults: mergedAssistAiResults,
+              tagStore: mergedTags,
+              channelInsights: mergedInsights
+            };
+            const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
+              JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
+              Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
+              Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
+              Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
+              Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
+            const latestMetaWrap = await chrome.storage.local.get([DRIVE_KEYS.META]).catch(() => ({}));
+            const latestMeta = (latestMetaWrap && latestMetaWrap[DRIVE_KEYS.META]) || {};
+            if (latestMeta.localUpdatedAt && latestMeta.localUpdatedAt !== startLocalUpdatedAt) {
+              return { success: true, actionTaken: 'skipped_local_dirty' };
+            }
+            if (needsDriveUpdate) {
+              const uploaded = await driveUploadSyncFile(token, fileId, {
+                version: 1,
+                updatedAt: nowIso,
+                deviceId,
+                data: dataToApply
+              });
+              fileId = uploaded.id || fileId;
+            }
+            actionTaken = 'pulled';
+            appliedData = dataToApply;
+            const effectiveAppliedAt = needsDriveUpdate ? nowIso : (remoteUpdatedAt || nowIso);
+            await chrome.storage.local.set({
+              [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveAppliedAt, data: dataToApply },
+              [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveAppliedAt, localUpdatedAt: effectiveAppliedAt, dirty: false, deviceId, lastError: '' }
+            });
           }
-          actionTaken = 'pulled';
-          appliedData = dataToApply;
-          await chrome.storage.local.set({
-            [DRIVE_KEYS.SNAPSHOT]: { updatedAt: remoteUpdatedAt, data: dataToApply },
-            [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: (needsDriveUpdate ? nowIso : remoteUpdatedAt), localUpdatedAt: remoteUpdatedAt, dirty: false, deviceId, lastError: '' }
-          });
         } else if (localTime > remoteTime + 1000) {
           const dataToPush = {
             ...effectiveLocal,
             assistSettings: mergedAssist,
-            tagStore: mergedTags
+            assistChannelFeatures: mergedAssistFeatures,
+            assistScanResults: mergedAssistScanResults,
+            assistAiResults: mergedAssistAiResults,
+            tagStore: mergedTags,
+            channelInsights: mergedInsights
           };
           const uploaded = await driveUploadSyncFile(token, fileId, {
             version: 1,
@@ -4995,14 +5228,26 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
           });
         } else {
           const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
-            JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags);
+            JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
+            Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
+            Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
+            Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
+            Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
           const needsLocalApply = JSON.stringify(effectiveLocal.assistSettings) !== JSON.stringify(mergedAssist) ||
-            JSON.stringify(effectiveLocal.tagStore) !== JSON.stringify(mergedTags);
+            JSON.stringify(effectiveLocal.tagStore) !== JSON.stringify(mergedTags) ||
+            Object.keys(effectiveLocal.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
+            Object.keys(effectiveLocal.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
+            Object.keys(effectiveLocal.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
+            Object.keys(effectiveLocal.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
           if (needsDriveUpdate || needsLocalApply) {
             const mergedPayloadData = {
               ...effectiveLocal,
               assistSettings: mergedAssist,
-              tagStore: mergedTags
+              assistChannelFeatures: mergedAssistFeatures,
+              assistScanResults: mergedAssistScanResults,
+              assistAiResults: mergedAssistAiResults,
+              tagStore: mergedTags,
+              channelInsights: mergedInsights
             };
             if (needsDriveUpdate) {
               const uploaded = await driveUploadSyncFile(token, fileId, {
@@ -5015,9 +5260,15 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
             }
             actionTaken = 'merged';
             appliedData = mergedPayloadData;
+            const latestMetaWrap = await chrome.storage.local.get([DRIVE_KEYS.META]).catch(() => ({}));
+            const latestMeta = (latestMetaWrap && latestMetaWrap[DRIVE_KEYS.META]) || {};
+            if (latestMeta.localUpdatedAt && latestMeta.localUpdatedAt !== startLocalUpdatedAt) {
+              return { success: true, actionTaken: 'skipped_local_dirty' };
+            }
+            const effectiveAppliedAt = needsDriveUpdate ? nowIso : (remoteUpdatedAt || nowIso);
             await chrome.storage.local.set({
-              [DRIVE_KEYS.SNAPSHOT]: { updatedAt: nowIso, data: mergedPayloadData },
-              [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: (needsDriveUpdate ? nowIso : remoteUpdatedAt), localUpdatedAt: nowIso, dirty: false, deviceId, lastError: '' }
+              [DRIVE_KEYS.SNAPSHOT]: { updatedAt: effectiveAppliedAt, data: mergedPayloadData },
+              [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveAppliedAt, localUpdatedAt: effectiveAppliedAt, dirty: false, deviceId, lastError: '' }
             });
           } else {
             await chrome.storage.local.set({
@@ -5033,6 +5284,15 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     }
     if (mergedInsights && typeof mergedInsights === 'object') {
       await chrome.storage.local.set({ tubeFolio_channel_insights: mergedInsights }).catch(() => {});
+    }
+    if (mergedAssistFeatures && typeof mergedAssistFeatures === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_channel_features: mergedAssistFeatures }).catch(() => {});
+    }
+    if (mergedAssistScanResults && typeof mergedAssistScanResults === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_scan_results: mergedAssistScanResults }).catch(() => {});
+    }
+    if (mergedAssistAiResults && typeof mergedAssistAiResults === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_ai_results: mergedAssistAiResults }).catch(() => {});
     }
 
     return {
