@@ -3191,32 +3191,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const modalRecommendStatus = document.getElementById('modalRecommendStatus');
 
   function switchAccountTab(tabName = 'youtube') {
-    const valid = tabName === 'drive' ? 'drive' : 'youtube';
-    const ytPanel = document.getElementById('accountTabYoutube');
-    const drivePanel = document.getElementById('accountTabDrive');
-    if (ytPanel) ytPanel.classList.toggle('hidden', valid !== 'youtube');
-    if (drivePanel) drivePanel.classList.toggle('hidden', valid !== 'drive');
-    document.querySelectorAll('[data-account-tab]').forEach((btn) => {
-      const active = btn.getAttribute('data-account-tab') === valid;
-      btn.classList.toggle('bg-white', active);
-      btn.classList.toggle('dark:bg-stone-800', active);
-      btn.classList.toggle('text-lenval-dark', active);
-      btn.classList.toggle('dark:text-white', active);
-      btn.classList.toggle('shadow-xs', active);
-      btn.classList.toggle('text-lenval-muted', !active);
-      btn.classList.toggle('dark:text-stone-400', !active);
-    });
-    if (valid === 'drive' && typeof refreshDriveSyncUI === 'function') {
+    if (typeof refreshDriveSyncUI === 'function') {
       refreshDriveSyncUI();
     }
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    if (tabName === 'drive') {
+      const drivePanel = document.getElementById('accountTabDrive');
+      if (drivePanel && typeof drivePanel.scrollIntoView === 'function') {
+        drivePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
   }
-
-  document.querySelectorAll('[data-account-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      switchAccountTab(btn.getAttribute('data-account-tab') || 'youtube');
-    });
-  });
 
   function openAuthModal(initialTab = 'youtube') {
     if (typeof openSettingsModal === 'function') {
@@ -6811,10 +6796,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const driveSyncNowBtn = document.getElementById('driveSyncNowBtn');
   if (driveSyncNowBtn) driveSyncNowBtn.addEventListener('click', () => inspectDriveAndPrompt(true));
-  const driveMergeBtn = document.getElementById('driveMergeBtn');
-  if (driveMergeBtn) driveMergeBtn.addEventListener('click', () => runManualDriveSync('merge', true));
-  const driveCompareMergeBtn = document.getElementById('driveCompareMergeBtn');
-  if (driveCompareMergeBtn) driveCompareMergeBtn.addEventListener('click', () => runManualDriveSync('merge', true));
 
   const driveComparePullBtn = document.getElementById('driveComparePullBtn');
   if (driveComparePullBtn) {
