@@ -1584,6 +1584,9 @@
               </select>
               <select id="manageSortUnifiedSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-1.5 py-1 text-[11px] focus:outline-none cursor-pointer" title="並び替え項目">
                 <option value="title">名前</option>
+                <option value="folder">フォルダ</option>
+                <option value="locked">ロック</option>
+                <option value="notify">新着通知</option>
                 <option value="score">スコア</option>
                 <option value="video">動画日</option>
                 <option value="short">Short日</option>
@@ -1599,16 +1602,13 @@
               <div id="manageAssistSummary" class="text-[11px] text-lenval-muted dark:text-stone-400"></div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button id="manageAssistRescanBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium cursor-pointer">
-                <i data-lucide="wand-2" class="w-3 h-3"></i>
-                <span>スキャン</span>
-              </button>
               <button id="manageAssistApplyAllBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer">すべて適用</button>
               <span class="h-4 w-px bg-lenval-border dark:bg-stone-700 mx-0.5"></span>
               <select id="manageLlmModelSelect" class="max-w-[140px] bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer" title="ローカルLLMモデル">
                 <option value="">Ollama未接続</option>
               </select>
-              <select id="manageLlmScoreThresholdSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer" title="AI判定の対象にするスコア範囲（10ポイント刻み）">
+              <select id="manageLlmScoreThresholdSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer" title="AI判定の対象（未分類優先・スコア範囲）">
+                <option value="unassigned">未分類</option>
                 <option value="0-10">0〜10pt</option>
                 <option value="11-20">11〜20pt</option>
                 <option value="21-30">21〜30pt</option>
@@ -1619,11 +1619,54 @@
                 <option value="71-80">71〜80pt</option>
                 <option value="81-90">81〜90pt</option>
                 <option value="91-100">91〜100pt</option>
-                <option value="101+">101pt以上</option>
                 <option value="all">すべて</option>
               </select>
-              <button id="manageLlmBatchBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium cursor-pointer" title="低スコア・未分類チャンネルをローカルLLMで一括判定">✨ AI判定</button>
+              <select id="manageLlmLockFilterSelect" class="bg-lenval-surface dark:bg-stone-900 border border-lenval-border dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] focus:outline-none cursor-pointer" title="ロック状態での絞り込み">
+                <option value="unlocked">ロック無し</option>
+                <option value="locked">ロック済み</option>
+                <option value="all">ロック問わず</option>
+              </select>
+              <label class="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] text-lenval-muted dark:text-stone-300 cursor-pointer select-none" title="AI判定済みのチャンネルも含めて再判定する">
+                <input id="manageLlmRejudgeCb" type="checkbox" class="cursor-pointer accent-amber-500">
+                <span>再判定</span>
+              </label>
+              <button id="manageLlmBatchBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium cursor-pointer" title="チャンネル情報取得・キーワード照合・AI判定を一括実行">✨ AI判定</button>
+              <button id="manageLlmClearAllBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-500/40 bg-red-500/5 hover:bg-red-500/15 text-red-600 dark:text-red-400 text-[11px] font-medium cursor-pointer" title="表示中チャンネルのAI判定・単語データを一括クリア（最新日・ホバー表示は維持）">🗑 一括クリア</button>
             </div>
+          </div>
+          <!-- AI判定ライブ詳細パネル -->
+          <div id="manageLlmLivePanel" class="hidden mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/5 dark:bg-amber-950/20 px-3 py-2 space-y-1.5 text-[11px]">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span id="manageLlmLiveStatus" class="font-semibold text-amber-700 dark:text-amber-300">✨ AI判定中</span>
+                <span id="manageLlmLiveModel" class="px-1.5 py-0.5 rounded bg-stone-200/80 dark:bg-stone-800 text-[10px] font-mono text-lenval-dark dark:text-stone-300"></span>
+                <span id="manageLlmLivePhase" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium"></span>
+                <span id="manageLlmLiveTimer" class="text-[10px] font-mono text-lenval-muted dark:text-stone-400"></span>
+              </div>
+              <button id="manageLlmLiveCloseBtn" type="button" class="text-lenval-muted hover:text-lenval-dark dark:text-stone-400 dark:hover:text-white px-1 cursor-pointer" title="詳細パネルを閉じる">×</button>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
+              <div id="manageLlmLiveProgressBar" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <div id="manageLlmLivePayload" class="rounded-md bg-white/70 dark:bg-stone-900/70 border border-lenval-border/60 dark:border-stone-800 px-2.5 py-1.5 space-y-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-[10px] text-lenval-muted dark:text-stone-400 shrink-0">対象ch:</span>
+                <span id="manageLlmLiveChannel" class="font-medium text-lenval-dark dark:text-stone-100 truncate"></span>
+              </div>
+              <div id="manageLlmLiveSentData" class="text-[10px] text-lenval-muted dark:text-stone-300 space-y-0.5 leading-relaxed"></div>
+            </div>
+            <div id="manageLlmLiveStreamWrap" class="rounded-md bg-stone-950/90 dark:bg-black/60 border border-stone-700/70 px-2.5 py-1.5 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[10px] font-medium text-stone-300">ローカルLLM 思考・出力（リアルタイム）</span>
+                <div class="flex items-center gap-2">
+                  <span id="manageLlmLiveStreamMeta" class="text-[10px] font-mono text-stone-400"></span>
+                  <button id="manageLlmLivePromptToggleBtn" type="button" class="text-[10px] text-amber-300 hover:underline cursor-pointer">送信プロンプトを見る</button>
+                </div>
+              </div>
+              <pre id="manageLlmLiveStreamText" class="max-h-32 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-stone-200"></pre>
+              <pre id="manageLlmLivePromptBox" class="hidden max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-stone-300 bg-stone-900/90 border-t border-stone-700/70 pt-1.5 mt-1"></pre>
+            </div>
+            <div id="manageLlmLiveRecent" class="space-y-0.5 text-[10px]"></div>
           </div>
         </div>
         <div id="manageBulkBar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs">
@@ -1637,17 +1680,32 @@
 
         <div class="border border-lenval-border dark:border-stone-800 rounded-xl overflow-hidden bg-white dark:bg-[#161618]">
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
+            <table class="w-full table-fixed text-left text-xs">
               <thead class="bg-lenval-surface dark:bg-stone-900 border-b border-lenval-border dark:border-stone-800 text-[11px] text-lenval-muted dark:text-stone-400">
                 <tr>
-                  <th class="py-2.5 px-3 w-14"><input id="manageSelectAllCb" type="checkbox" class="cursor-pointer" title="表示中をすべて選択"></th>
+                  <th class="py-2.5 px-2.5 w-12"><input id="manageSelectAllCb" type="checkbox" class="cursor-pointer" title="表示中をすべて選択"></th>
                   <th class="py-2.5 px-3">
-                    <button id="manageSortChannelBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
-                      <span>チャンネル / 所属・振り分け / 上位単語</span>
-                      <span id="manageSortArrow">↑</span>
-                    </button>
+                    <div class="grid grid-cols-[minmax(160px,230px)_minmax(100px,1fr)_52px_60px_52px_52px] gap-2 items-center">
+                      <button id="manageSortChannelBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer text-left">
+                        <span>チャンネル名</span>
+                        <span id="manageSortArrow">↑</span>
+                      </button>
+                      <button id="manageSortFolderBtn" type="button" class="inline-flex items-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer text-left">
+                        <span>振り分け先フォルダ</span>
+                        <span id="manageSortFolderArrow"></span>
+                      </button>
+                      <button id="manageSortLockBtn" type="button" class="inline-flex items-center justify-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
+                        <span>ロック</span>
+                        <span id="manageSortLockArrow"></span>
+                      </button>
+                      <button id="manageSortNotifyBtn" type="button" class="inline-flex items-center justify-center gap-1 font-semibold hover:text-lenval-dark dark:hover:text-white cursor-pointer">
+                        <span>新着通知</span>
+                        <span id="manageSortNotifyArrow"></span>
+                      </button>
+                      <span class="text-center text-[10px] font-medium">AI判定</span>
+                      <span class="text-center text-[10px] font-medium">クリア</span>
+                    </div>
                   </th>
-                  <th class="py-2.5 px-3 w-44 whitespace-nowrap">最新日（動画 / ショート / LIVE）</th>
                 </tr>
               </thead>
               <tbody id="manageChannelTableBody" class="divide-y divide-lenval-border/60 dark:divide-stone-800/80"></tbody>

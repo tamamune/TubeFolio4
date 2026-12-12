@@ -268,7 +268,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const MOON_ICON_SVG = '<svg id="menuThemeIconSvg" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
   const SUN_ICON_SVG = '<svg id="menuThemeIconSvg" class="w-4 h-4 text-amber-500 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
 
-  function applyTheme(isDark) {
+  function applyTheme(isDark, shouldSync = false) {
     if (isDark) {
       htmlEl.classList.add('dark');
       document.body.classList.add('dark');
@@ -286,12 +286,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (menuThemeBadge) {
       menuThemeBadge.textContent = isDark ? 'Light' : 'Dark';
     }
+    if (shouldSync && typeof scheduleDriveSync === 'function') {
+      scheduleDriveSync('generalSettings');
+    }
   }
 
   function toggleTheme(event) {
     if (event) event.stopPropagation();
     const willBeDark = !htmlEl.classList.contains('dark');
-    applyTheme(willBeDark);
+    applyTheme(willBeDark, true);
   }
 
   if (menuThemeToggleBtn) {
@@ -1074,6 +1077,7 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem('tubeFolio_thumb_preview_enabled', thumbPreviewEnabled ? '1' : '0');
       localStorage.setItem('tubeFolio_thumb_preview_ui_scale', String(thumbPreviewUiScale));
     } catch (_) {}
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
   }
 
   function renderThumbPreviewSettingsUI() {
@@ -2540,12 +2544,13 @@ document.addEventListener('DOMContentLoaded', () => {
     library: { el: viewLibrary, btn: tabBtnLibrary }
   };
 
-  function switchHomeView(activeName) {
+  function switchHomeView(activeName, shouldSync = false) {
     if (!views[activeName]) activeName = 'cinematic';
     currentViewMode = activeName;
     try {
       localStorage.setItem('tubeFolio_view_mode', activeName);
     } catch (e) {}
+    if (shouldSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
 
     Object.keys(views).forEach(key => {
       const item = views[key];
@@ -2564,8 +2569,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  if (tabBtnCinematic) tabBtnCinematic.addEventListener('click', () => switchHomeView('cinematic'));
-  if (tabBtnLibrary) tabBtnLibrary.addEventListener('click', () => switchHomeView('library'));
+  if (tabBtnCinematic) tabBtnCinematic.addEventListener('click', () => switchHomeView('cinematic', true));
+  if (tabBtnLibrary) tabBtnLibrary.addEventListener('click', () => switchHomeView('library', true));
 
   // 初期表示ビュー復元
   switchHomeView(currentViewMode);
@@ -2576,6 +2581,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (sortSelect) {
     sortSelect.addEventListener('change', (e) => {
       currentSort = e.target.value;
+      if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
       resetFeedPagination();
       renderAllViews();
     });
@@ -2747,6 +2753,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (notify) {
+      if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
       const vText = currentVideoCols === 'auto' ? '自動' : `${currentVideoCols}列`;
       const sText = currentShortsCols === 'auto' ? '自動' : `${currentShortsCols}列`;
       showToast(`表示列数: 動画 ${vText} / ショート ${sText}`);
@@ -2835,6 +2842,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       updateQuickSaveButtonsUI();
       syncQuickSavePlaylistVideoIds();
+      if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
       showToast(`保存先を「${nextTitle}」に変更しました`);
     });
   }
@@ -3859,6 +3867,7 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (e) {}
   function saveCollapsedFolders() {
     try { localStorage.setItem('tubeFolio_collapsed_folders', JSON.stringify(Array.from(collapsedFolderIds))); } catch (e) {}
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
   }
   let folderVideos = [];
   let folderLoading = false;
@@ -3875,6 +3884,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let manageSelectedIds = new Set();
   let draggingChannelIds = [];
   let channelInsightsCache = {};
+  const clearedInsightSkipHoverIds = new Set();
   let channelHoverSettings = { enabled: true, category: 'video', count: 4 };
   try {
     const savedHover = JSON.parse(localStorage.getItem('tubeFolio_channel_hover_settings') || 'null');
@@ -4930,6 +4940,24 @@ document.addEventListener('DOMContentLoaded', () => {
       return true;
     });
     list.sort((a, b) => {
+      if (manageSortKey === 'folder') {
+        const fa = folders.filter(f => f.channelIds.includes(a.id)).map(f => getFolderFullPath(f.id)).join(', ') || '\uffff';
+        const fb = folders.filter(f => f.channelIds.includes(b.id)).map(f => getFolderFullPath(f.id)).join(', ') || '\uffff';
+        if (fa !== fb) {
+          const fcmp = fa.localeCompare(fb, 'ja');
+          return manageSortAsc ? fcmp : -fcmp;
+        }
+      }
+      if (manageSortKey === 'locked') {
+        const la = (typeof isChannelFolderLocked === 'function' && isChannelFolderLocked(a.id)) ? 1 : 0;
+        const lb = (typeof isChannelFolderLocked === 'function' && isChannelFolderLocked(b.id)) ? 1 : 0;
+        if (la !== lb) return manageSortAsc ? (lb - la) : (la - lb);
+      }
+      if (manageSortKey === 'notify') {
+        const na = (typeof notifyChannelIds !== 'undefined' && notifyChannelIds.has(a.id)) ? 1 : 0;
+        const nb = (typeof notifyChannelIds !== 'undefined' && notifyChannelIds.has(b.id)) ? 1 : 0;
+        if (na !== nb) return manageSortAsc ? (nb - na) : (na - nb);
+      }
       if (manageSortKey === 'score') {
         const sa = assistScanByChannel.get(a.id)?.score || 0;
         const sb = assistScanByChannel.get(b.id)?.score || 0;
@@ -4955,14 +4983,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextBtn = document.getElementById('manageNextPageBtn');
     const allCb = document.getElementById('manageSelectAllCb');
     const sortArrow = document.getElementById('manageSortArrow');
-    const sortVideoArrow = document.getElementById('manageSortVideoArrow');
-    const sortShortArrow = document.getElementById('manageSortShortArrow');
-    const sortLiveArrow = document.getElementById('manageSortLiveArrow');
+    const sortFolderArrow = document.getElementById('manageSortFolderArrow');
+    const sortLockArrow = document.getElementById('manageSortLockArrow');
+    const sortNotifyArrow = document.getElementById('manageSortNotifyArrow');
     if (!tbody) return;
     if (sortArrow) sortArrow.textContent = manageSortKey === 'title' ? (manageSortAsc ? '↑' : '↓') : '';
-    if (sortVideoArrow) sortVideoArrow.textContent = manageSortKey === 'video' ? (manageSortAsc ? '↓' : '↑') : '';
-    if (sortShortArrow) sortShortArrow.textContent = manageSortKey === 'short' ? (manageSortAsc ? '↓' : '↑') : '';
-    if (sortLiveArrow) sortLiveArrow.textContent = manageSortKey === 'live' ? (manageSortAsc ? '↓' : '↑') : '';
+    if (sortFolderArrow) sortFolderArrow.textContent = manageSortKey === 'folder' ? (manageSortAsc ? '↑' : '↓') : '';
+    if (sortLockArrow) sortLockArrow.textContent = manageSortKey === 'locked' ? (manageSortAsc ? '↑' : '↓') : '';
+    if (sortNotifyArrow) sortNotifyArrow.textContent = manageSortKey === 'notify' ? (manageSortAsc ? '↑' : '↓') : '';
 
     const list = getFilteredManageChannels();
     const total = list.length;
@@ -4978,7 +5006,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nextBtn) nextBtn.disabled = managePage >= maxPage;
 
     if (slice.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="3" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">該当するチャンネルがありません</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="2" class="py-12 text-center text-xs text-lenval-muted dark:text-stone-400">該当するチャンネルがありません</td></tr>';
     } else {
       const buildRowFolderOpts = (selectedId) => buildFolderTreeOptionsHtml(selectedId);
 
@@ -4998,9 +5026,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const feat = (typeof assistChannelFeatures === 'object' && assistChannelFeatures[ch.id]) ? assistChannelFeatures[ch.id] : null;
         const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
           ? feat.topWords
-          : ((cand && Array.isArray(cand.topWords) && cand.topWords.length > 0)
-            ? cand.topWords
-            : (ins && typeof extractQuickTopWordsFromInsight === 'function' ? extractQuickTopWordsFromInsight(ch, ins) : []));
+          : ((cand && Array.isArray(cand.topWords) && cand.topWords.length > 0) ? cand.topWords : []);
         const targetKwFolderId = showCand ? cand.folderId : (belong[0] ? belong[0].id : '');
         const existingKws = targetKwFolderId && typeof assistSettings === 'object' && Array.isArray(assistSettings.folderKeywords?.[targetKwFolderId])
           ? new Set(assistSettings.folderKeywords[targetKwFolderId].map(k => String(k).toLowerCase()))
@@ -5020,47 +5046,64 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const aiBtnHtml = `<button type="button" data-assist-ai-ch="${escapeHtml(ch.id)}" class="w-7 h-7 rounded-lg inline-flex items-center justify-center text-xs cursor-pointer transition-colors ${cand && cand.aiSuggested ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'text-stone-400 hover:text-amber-500 hover:bg-stone-200/70 dark:hover:bg-stone-800'}" title="ローカルLLMでフォルダを判定">✨</button>`;
 
+        const hasAssistData = Boolean(
+          cand ||
+          (assistAiResults && assistAiResults[ch.id]) ||
+          (assistChannelFeatures && assistChannelFeatures[ch.id]) ||
+          (assistAppliedScanMap && assistAppliedScanMap[ch.id])
+        );
+        const clearAssistBtnHtml = `<button type="button" data-assist-clear-ch="${escapeHtml(ch.id)}" class="w-7 h-7 rounded-lg inline-flex items-center justify-center text-xs cursor-pointer transition-colors ${hasAssistData ? 'text-stone-400 hover:text-red-500 hover:bg-red-500/10' : 'text-stone-300 dark:text-stone-700 opacity-50 cursor-default'}" title="${hasAssistData ? 'このチャンネルのスキャン・AI判定データをクリア' : 'クリアするスキャン・AI判定データはありません'}"${hasAssistData ? '' : ' disabled'}>🗑</button>`;
+
+        const isNewFolderCand = !!(showCand && cand.newFolderSuggested && !cand.folderId);
+        const candBoxClass = isNewFolderCand
+          ? 'border-violet-500/35 bg-violet-500/5 dark:bg-violet-950/20'
+          : 'border-emerald-500/35 bg-emerald-500/5 dark:bg-emerald-950/20';
         const candHtml = showCand ? `
-          <div class="flex flex-wrap items-center gap-1.5 pt-1.5">
-            <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">提案 →</span>
-            <select data-assist-row-folder="${escapeHtml(ch.id)}" class="max-w-[200px] bg-white dark:bg-stone-950 border border-emerald-500/40 rounded-lg px-2 py-1 text-[11px] font-medium focus:outline-none cursor-pointer">${buildRowFolderOpts(cand.folderId)}</select>
-            <span class="text-xs font-bold font-mono px-2.5 py-0.5 rounded-full border ${scoreBadgeClass}">スコア ${cand.score}</span>
-            <button type="button" data-assist-apply-ch="${escapeHtml(ch.id)}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer transition-colors">適用</button>
-            ${lockBtnHtml}
-            ${notifyBtnHtml}
-            ${aiBtnHtml}
-            <button type="button" data-assist-skip-ch="${escapeHtml(ch.id)}" class="w-7 h-7 rounded-lg inline-flex items-center justify-center text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-800 text-xs cursor-pointer transition-colors" title="スキップ">×</button>
-            ${cand.aiReason ? `<span class="text-[11px] text-amber-600 dark:text-amber-300 truncate max-w-[260px]">✨ ${escapeHtml(cand.aiReason)}</span>` : ''}
-            ${cand.hits && cand.hits.length ? `<span class="text-[11px] text-lenval-muted dark:text-stone-400 truncate max-w-[260px]">一致: ${escapeHtml(cand.hits.join(' / '))}</span>` : ''}
+          <div class="rounded-lg border ${candBoxClass} px-2.5 py-1.5 space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${isNewFolderCand
+                ? `<span class="text-[11px] text-violet-600 dark:text-violet-400 font-semibold">新規提案 →</span>
+                   <input type="text" data-assist-newfolder-input="${escapeHtml(ch.id)}" value="${escapeHtml(cand.proposedFolderPath || cand.folderPath || '')}" class="w-[190px] bg-white dark:bg-stone-950 border border-violet-500/50 rounded-lg px-2 py-1 text-[11px] font-medium focus:outline-none focus:border-violet-400" title="新規作成するフォルダ名（親/子 形式も可）">
+                   <button type="button" data-assist-apply-ch="${escapeHtml(ch.id)}" class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-medium cursor-pointer transition-colors">＋ 作成して適用</button>`
+                : `<span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">提案 →</span>
+                   <select data-assist-row-folder="${escapeHtml(ch.id)}" class="max-w-[220px] bg-white dark:bg-stone-950 border border-emerald-500/40 rounded-lg px-2 py-1 text-[11px] font-medium focus:outline-none cursor-pointer">${buildRowFolderOpts(cand.folderId)}</select>
+                   <span class="text-xs font-bold font-mono px-2.5 py-0.5 rounded-full border ${scoreBadgeClass}">スコア ${cand.score}</span>
+                   <button type="button" data-assist-apply-ch="${escapeHtml(ch.id)}" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer transition-colors">適用</button>`}
+              <button type="button" data-assist-skip-ch="${escapeHtml(ch.id)}" class="w-6 h-6 rounded-lg inline-flex items-center justify-center text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-800 text-xs cursor-pointer transition-colors" title="この提案をスキップ">×</button>
+              ${cand.hits && cand.hits.length ? `<span class="text-[11px] text-lenval-muted dark:text-stone-400 whitespace-normal break-words">一致: ${escapeHtml(cand.hits.join(' / '))}</span>` : ''}
+            </div>
+            ${cand.aiReason ? `<div class="text-[11px] text-amber-600 dark:text-amber-300 whitespace-normal break-words leading-snug">✨ ${escapeHtml(cand.aiReason)}</div>` : ''}
           </div>` : '';
 
-        const topWordsHtml = topWords.length > 0 ? `
-          <div class="flex flex-wrap gap-1 pt-1.5">
-            ${topWords.map((w) => {
+        const topWordsPillsHtml = topWords.length > 0
+          ? topWords.map((w) => {
               const added = existingKws.has(w.toLowerCase());
               return `<button type="button" data-assist-row-add-word="${escapeHtml(w)}" data-assist-row-ch="${escapeHtml(ch.id)}" class="px-1.5 py-0.5 rounded-full border text-[10px] cursor-pointer transition-colors ${added ? 'border-emerald-500/50 bg-emerald-500/25 text-emerald-700 dark:text-emerald-200 font-medium' : 'border-lenval-border dark:border-stone-700 bg-stone-50 dark:bg-stone-800/70 hover:border-emerald-500/40 hover:bg-emerald-500/15 text-lenval-muted dark:text-stone-300'}" title="${targetKwFolderId ? 'クリックで登録補助へ追加/解除' : '先にフォルダを選択または割り当ててください'}">${added ? '✓ ' : '+ '}${escapeHtml(w)}</button>`;
-            }).join('')}
-          </div>` : '';
+            }).join('')
+          : '';
 
-        const vCell = formatInsightDateCell(ins ? ins.latest?.video : undefined);
-        const sCell = formatInsightDateCell(ins ? ins.latest?.short : undefined);
-        const lCell = formatInsightDateCell(ins ? ins.latest?.live : undefined);
+        const bottomMetaHtml = `
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div class="flex flex-wrap gap-1 flex-1 min-w-0">${topWordsPillsHtml}</div>
+            <div data-manage-insight-bar="${escapeHtml(ch.id)}" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] min-w-0 ml-auto">${buildInlineInsightBarHtml(ins)}</div>
+          </div>`;
+
         return `<tr draggable="true" data-drag-channel="${escapeHtml(ch.id)}" class="hover:bg-lenval-surface/50 dark:hover:bg-stone-900/40 transition-colors align-top">
-          <td class="py-2.5 px-3"><div class="flex items-center gap-2 pt-0.5"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}>${SVG_GRIP_VERTICAL}</div></td>
-          <td class="py-2.5 px-3 min-w-0">
-            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-              ${folderChannelAvatarHtml(ch, 'w-6 h-6')}
-              ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="font-medium text-xs truncate max-w-[240px] hover:text-emerald-500 hover:underline">${escapeHtml(ch.title)}</a>` : `<span class="font-medium text-xs truncate max-w-[240px]">${escapeHtml(ch.title)}</span>`}
-              <div class="flex flex-wrap items-center gap-1">${pills}</div>
-              ${!showCand ? `<div class="flex items-center gap-0.5 ml-1">${lockBtnHtml}${notifyBtnHtml}${aiBtnHtml}</div>` : ''}
+          <td class="py-2.5 px-2.5 w-12"><div class="flex items-center gap-1.5 pt-1"><input type="checkbox" data-manage-cb="${escapeHtml(ch.id)}" class="cursor-pointer" ${checked ? 'checked' : ''}>${SVG_GRIP_VERTICAL}</div></td>
+          <td class="py-2.5 px-3 min-w-0 space-y-1.5">
+            <div class="grid grid-cols-[minmax(160px,230px)_minmax(100px,1fr)_52px_60px_52px_52px] gap-2 items-center min-w-0">
+              <div class="flex items-center gap-2 min-w-0">
+                ${folderChannelAvatarHtml(ch, 'w-6 h-6')}
+                ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" data-action="external-link" class="font-medium text-xs truncate hover:text-emerald-500 hover:underline">${escapeHtml(ch.title)}</a>` : `<span class="font-medium text-xs truncate">${escapeHtml(ch.title)}</span>`}
+              </div>
+              <div class="flex flex-wrap items-center gap-1 min-w-0">${pills}</div>
+              <div class="flex items-center justify-center">${lockBtnHtml}</div>
+              <div class="flex items-center justify-center">${notifyBtnHtml}</div>
+              <div class="flex items-center justify-center">${aiBtnHtml}</div>
+              <div class="flex items-center justify-center">${clearAssistBtnHtml}</div>
             </div>
             ${candHtml}
-            ${topWordsHtml}
-          </td>
-          <td class="py-2.5 px-3 whitespace-nowrap text-[11px] space-y-0.5">
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">動画</span><span>${vCell}</span></div>
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">Short</span><span>${sCell}</span></div>
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">LIVE</span><span>${lCell}</span></div>
+            ${bottomMetaHtml}
           </td>
         </tr>`;
       }).join('');
@@ -5073,6 +5116,33 @@ document.addEventListener('DOMContentLoaded', () => {
     if (bulkBar) bulkBar.classList.toggle('hidden', manageSelectedIds.size === 0);
     if (bulkCount) bulkCount.textContent = String(manageSelectedIds.size);
     if (typeof updateManageUnifiedFilterUI === 'function') updateManageUnifiedFilterUI();
+    if (typeof updateLlmBatchBtnLabel === 'function') updateLlmBatchBtnLabel();
+  }
+
+  function formatInsightDateInline(entry) {
+    if (entry === undefined) return '<span class="text-[11px] text-lenval-muted/60 dark:text-stone-500">-</span>';
+    if (entry === null) return '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">なし</span>';
+    if (entry.timestamp) {
+      const d = new Date(entry.timestamp);
+      const ymd = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+      const sub = entry.publishedText ? ` <span class="text-[10px] text-lenval-muted dark:text-stone-400">(${escapeHtml(entry.publishedText)})</span>` : '';
+      return `<span class="font-mono text-[11px] text-lenval-dark dark:text-stone-200">${ymd}</span>${sub}`;
+    }
+    if (entry.publishedText) {
+      return `<span class="text-[11px] text-lenval-muted dark:text-stone-300">${escapeHtml(entry.publishedText)}</span>`;
+    }
+    return '<span class="text-[11px] text-lenval-muted/70 dark:text-stone-500">なし</span>';
+  }
+
+  function buildInlineInsightBarHtml(ins) {
+    const vCell = formatInsightDateInline(ins ? ins.latest?.video : undefined);
+    const sCell = formatInsightDateInline(ins ? ins.latest?.short : undefined);
+    const lCell = formatInsightDateInline(ins ? ins.latest?.live : undefined);
+    return [
+      `<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-lenval-muted dark:text-stone-500">動画</span>${vCell}</span>`,
+      `<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-lenval-muted dark:text-stone-500">Short</span>${sCell}</span>`,
+      `<span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span class="text-lenval-muted dark:text-stone-500">LIVE</span>${lCell}</span>`
+    ].join('');
   }
 
   function updateManageRowInsightCells(chId) {
@@ -5084,14 +5154,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const rows = tbody.querySelectorAll('tr[data-drag-channel]');
     for (const tr of rows) {
       if (tr.getAttribute('data-drag-channel') === chId) {
-        const tds = tr.querySelectorAll('td');
-        if (tds.length >= 3) {
-          tds[2].innerHTML = `
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">動画</span><span>${formatInsightDateCell(ins.latest?.video)}</span></div>
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">Short</span><span>${formatInsightDateCell(ins.latest?.short)}</span></div>
-            <div class="flex items-center gap-1.5"><span class="text-[10px] text-lenval-muted w-8">LIVE</span><span>${formatInsightDateCell(ins.latest?.live)}</span></div>
-          `;
-        }
+        const bar = tr.querySelector('[data-manage-insight-bar]');
+        if (bar) bar.innerHTML = buildInlineInsightBarHtml(ins);
         break;
       }
     }
@@ -5107,9 +5171,18 @@ document.addEventListener('DOMContentLoaded', () => {
         added++;
       }
     });
-    if (!opts.isAuto && typeof assistSettings === 'object' && assistSettings.autoLockOnManualMove && typeof setChannelFolderLocked === 'function') {
-      channelIds.forEach(id => { if (id) setChannelFolderLocked(id, true, true); });
-      if (typeof saveAssistSettings === 'function') saveAssistSettings();
+    if (!opts.isAuto && typeof setChannelFolderLocked === 'function') {
+      let lockedAny = false;
+      channelIds.forEach((id) => {
+        if (!id) return;
+        const cand = (typeof assistScanByChannel !== 'undefined' && assistScanByChannel.get) ? assistScanByChannel.get(id) : null;
+        const isSuggestedSame = !!(cand && !cand.skipped && cand.folderId && cand.folderId === folderId);
+        if (!isSuggestedSame) {
+          setChannelFolderLocked(id, true, true);
+          lockedAny = true;
+        }
+      });
+      if (lockedAny && typeof saveAssistSettings === 'function') saveAssistSettings();
     }
     if (added > 0) {
       saveFolders();
@@ -5498,7 +5571,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     on('manageChannelReloadBtn', async () => {
       const tbody = document.getElementById('manageChannelTableBody');
-      if (tbody) tbody.innerHTML = '<tr><td colspan="3" class="py-12 text-center text-xs text-lenval-muted">登録チャンネルを再取得中...</td></tr>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="2" class="py-12 text-center text-xs text-lenval-muted">登録チャンネルを再取得中...</td></tr>';
       await getSubscribedChannels(true);
       manageUnifiedFilter = 'all';
       managePage = 1;
@@ -5515,12 +5588,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const setManageSort = (key) => {
       if (manageSortKey === key) manageSortAsc = !manageSortAsc;
       else { manageSortKey = key; manageSortAsc = true; }
+      if (typeof updateManageSortUI === 'function') updateManageSortUI();
       renderManageChannelTable();
     };
     on('manageSortChannelBtn', () => setManageSort('title'));
-    on('manageSortVideoBtn', () => setManageSort('video'));
-    on('manageSortShortBtn', () => setManageSort('short'));
-    on('manageSortLiveBtn', () => setManageSort('live'));
+    on('manageSortFolderBtn', () => setManageSort('folder'));
+    on('manageSortLockBtn', () => setManageSort('locked'));
+    on('manageSortNotifyBtn', () => setManageSort('notify'));
 
     const periodTargetSel = document.getElementById('managePeriodTargetSelect');
     if (periodTargetSel) {
@@ -5685,7 +5759,7 @@ document.addEventListener('DOMContentLoaded', () => {
       renderHoverCardContent(ch, ins, channelHoverSettings.category);
       positionHoverCard(anchorEl.getBoundingClientRect());
       if (!ins && isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
+        chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: true }, (res) => {
           if (res && res.success && res.insight) {
             channelInsightsCache[chId] = res.insight;
             if (currentHoverChannelId === chId && !hoverCard.classList.contains('hidden')) {
@@ -5773,10 +5847,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const worker = async () => {
         while (idx < targets.length && !stopInsightsBatchRequested) {
           const ch = targets[idx++];
+          const reqStartedAt = Date.now();
           await new Promise((resolve) => {
-            chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: ch.id, channelTitle: ch.title, force: false }, (res) => {
-              if (res && res.success && res.insight) {
+            chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: ch.id, channelTitle: ch.title, force: !missingOnly }, (res) => {
+              const clearedAt = (typeof assistClearedMap === 'object' && assistClearedMap) ? (Number(assistClearedMap[ch.id]) || 0) : 0;
+              if (clearedAt > reqStartedAt) {
+                // 取得中にクリアされた場合は結果を破棄して復活を防ぐ
+              } else if (res && res.success && res.insight) {
                 channelInsightsCache[ch.id] = res.insight;
+                clearedInsightSkipHoverIds.delete(ch.id);
               }
               done++;
               if (prog) prog.textContent = `${done} / ${targets.length}`;
@@ -6001,6 +6080,7 @@ document.addEventListener('DOMContentLoaded', () => {
       assistChannelFeatures: typeof assistChannelFeatures === 'object' && assistChannelFeatures ? assistChannelFeatures : {},
       assistScanResults: typeof serializeAssistScanResults === 'function' ? serializeAssistScanResults() : {},
       assistAiResults: typeof assistAiResults === 'object' && assistAiResults ? assistAiResults : {},
+      assistClearedMap: typeof assistClearedMap === 'object' && assistClearedMap ? assistClearedMap : {},
       tagStore: typeof cachedTagStore !== 'undefined' ? cachedTagStore : null,
       channelInsights: (typeof channelInsightsCache === 'object' && channelInsightsCache) ? channelInsightsCache : {},
       generalSettings: {
@@ -6008,8 +6088,17 @@ document.addEventListener('DOMContentLoaded', () => {
         playbackMode: typeof currentPlaybackMode !== 'undefined' ? currentPlaybackMode : (localStorage.getItem('tubeFolio_playback_mode') || 'modal'),
         mobilePlaybackMode: typeof currentMobilePlaybackMode !== 'undefined' ? currentMobilePlaybackMode : (localStorage.getItem('tubeFolio_mobile_playback_mode') || 'browser_tab'),
         viewMode: localStorage.getItem('tubeFolio_view_mode') || 'grid',
-        videoCols: typeof currentVideoCols !== 'undefined' ? Number(currentVideoCols) : Number(localStorage.getItem('tubeFolio_video_cols') || 4),
-        shortsCols: typeof currentShortsCols !== 'undefined' ? Number(currentShortsCols) : Number(localStorage.getItem('tubeFolio_shorts_cols') || 6),
+        videoCols: typeof currentVideoCols !== 'undefined' ? String(currentVideoCols) : (localStorage.getItem('tubeFolio_video_cols') || '4'),
+        shortsCols: typeof currentShortsCols !== 'undefined' ? String(currentShortsCols) : (localStorage.getItem('tubeFolio_shorts_cols') || '6'),
+        thumbPreviewEnabled: typeof thumbPreviewEnabled !== 'undefined' ? !!thumbPreviewEnabled : true,
+        thumbPreviewUiScale: typeof thumbPreviewUiScale !== 'undefined' ? Number(thumbPreviewUiScale) || 70 : 70,
+        collapsedFolderIds: typeof collapsedFolderIds !== 'undefined' ? Array.from(collapsedFolderIds) : [],
+        trendsPrefs: typeof trendsHours !== 'undefined' && typeof trendsCategory !== 'undefined'
+          ? { hours: trendsHours, category: trendsCategory }
+          : null,
+        localLlmSettings: typeof localLlmSettings !== 'undefined' && localLlmSettings && typeof localLlmSettings === 'object'
+          ? { ...localLlmSettings }
+          : null,
         quickSavePlaylistId: typeof quickSavePlaylistId !== 'undefined' ? (quickSavePlaylistId || '') : (localStorage.getItem('tubeFolio_quick_save_playlist_id') || ''),
         quickSavePlaylistTitle: typeof quickSavePlaylistTitle !== 'undefined' ? (quickSavePlaylistTitle || '') : (localStorage.getItem('tubeFolio_quick_save_playlist_title') || ''),
         channelHoverSettings: typeof channelHoverSettings !== 'undefined' && channelHoverSettings && typeof channelHoverSettings === 'object' ? channelHoverSettings : null,
@@ -6132,6 +6221,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof renderAssistSettingsUI === 'function') renderAssistSettingsUI();
         if (typeof updateManageAssistVisibility === 'function') updateManageAssistVisibility();
       }
+      if (data.assistClearedMap && typeof data.assistClearedMap === 'object' && !Array.isArray(data.assistClearedMap) && typeof assistClearedMap !== 'undefined') {
+        Object.entries(data.assistClearedMap).forEach(([cid, ts]) => {
+          const t = Number(ts) || 0;
+          if (cid && t > (Number(assistClearedMap[cid]) || 0)) assistClearedMap[cid] = t;
+        });
+        try { localStorage.setItem(ASSIST_CLEARED_MAP_KEY, JSON.stringify(assistClearedMap)); } catch (_) {}
+        if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.set({ tubeFolio_assist_cleared_map: assistClearedMap }).catch(() => {});
+        }
+      }
       if (data.assistChannelFeatures && typeof data.assistChannelFeatures === 'object' && !Array.isArray(data.assistChannelFeatures) && typeof assistChannelFeatures !== 'undefined') {
         Object.entries(data.assistChannelFeatures).forEach(([cid, val]) => {
           if (!cid || !val || typeof val !== 'object') return;
@@ -6222,13 +6321,42 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (gs.viewMode) {
           try { localStorage.setItem('tubeFolio_view_mode', gs.viewMode); } catch (_) {}
+          if (typeof switchHomeView === 'function') switchHomeView(gs.viewMode, false);
         }
-        if ((gs.videoCols || gs.shortsCols) && typeof applyColumnSettings === 'function') {
-          applyColumnSettings(
-            gs.videoCols || (typeof currentVideoCols !== 'undefined' ? currentVideoCols : 4),
-            gs.shortsCols || (typeof currentShortsCols !== 'undefined' ? currentShortsCols : 6),
+        if ((gs.videoCols || gs.shortsCols) && typeof applyGridColumns === 'function') {
+          applyGridColumns(
+            gs.videoCols || (typeof currentVideoCols !== 'undefined' ? currentVideoCols : '4'),
+            gs.shortsCols || (typeof currentShortsCols !== 'undefined' ? currentShortsCols : '6'),
             false
           );
+        }
+        if (typeof gs.thumbPreviewEnabled === 'boolean' && typeof thumbPreviewEnabled !== 'undefined') {
+          thumbPreviewEnabled = gs.thumbPreviewEnabled;
+          try { localStorage.setItem('tubeFolio_thumb_preview_enabled', thumbPreviewEnabled ? '1' : '0'); } catch (_) {}
+        }
+        if (gs.thumbPreviewUiScale !== undefined && typeof thumbPreviewUiScale !== 'undefined' && typeof parsePreviewUiScale === 'function') {
+          thumbPreviewUiScale = parsePreviewUiScale(gs.thumbPreviewUiScale, 70);
+          try { localStorage.setItem('tubeFolio_thumb_preview_ui_scale', String(thumbPreviewUiScale)); } catch (_) {}
+        }
+        if (typeof renderThumbPreviewSettingsUI === 'function') renderThumbPreviewSettingsUI();
+        if (Array.isArray(gs.collapsedFolderIds) && typeof collapsedFolderIds !== 'undefined') {
+          collapsedFolderIds = new Set(gs.collapsedFolderIds.filter(Boolean));
+          try { localStorage.setItem('tubeFolio_collapsed_folders', JSON.stringify(Array.from(collapsedFolderIds))); } catch (_) {}
+        }
+        if (gs.trendsPrefs && typeof gs.trendsPrefs === 'object' && typeof trendsHours !== 'undefined' && typeof trendsCategory !== 'undefined') {
+          if (gs.trendsPrefs.hours) trendsHours = String(gs.trendsPrefs.hours);
+          if (gs.trendsPrefs.category) trendsCategory = String(gs.trendsPrefs.category);
+          try { localStorage.setItem('tubeFolio_trends_prefs', JSON.stringify({ hours: trendsHours, category: trendsCategory })); } catch (_) {}
+        }
+        if (gs.localLlmSettings && typeof gs.localLlmSettings === 'object' && typeof localLlmSettings !== 'undefined') {
+          if (typeof gs.localLlmSettings.endpoint === 'string' && gs.localLlmSettings.endpoint.trim()) {
+            localLlmSettings.endpoint = gs.localLlmSettings.endpoint.trim();
+          }
+          if (typeof gs.localLlmSettings.model === 'string') localLlmSettings.model = gs.localLlmSettings.model;
+          if (typeof gs.localLlmSettings.scoreThreshold === 'string') localLlmSettings.scoreThreshold = gs.localLlmSettings.scoreThreshold;
+          if (typeof gs.localLlmSettings.lockFilter === 'string') localLlmSettings.lockFilter = gs.localLlmSettings.lockFilter;
+          if (typeof gs.localLlmSettings.includeJudged === 'boolean') localLlmSettings.includeJudged = gs.localLlmSettings.includeJudged;
+          try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
         }
         if (typeof gs.quickSavePlaylistId === 'string') {
           if (typeof quickSavePlaylistId !== 'undefined') quickSavePlaylistId = gs.quickSavePlaylistId;
@@ -6309,9 +6437,57 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const DRIVE_AUTO_SAVE_DELAY_MS = 3000;
   let driveSyncScheduleTimer = null;
-  function scheduleDriveSync() {
+  let driveSyncAutoPushInFlight = false;
+  let driveSyncAutoPushPending = false;
+  let lastAutoPushUpdatedAt = '';
+  const driveSyncPendingReasons = new Set();
+
+  function triggerAutoDrivePush(localData, nowIso) {
+    if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    if (driveSyncAutoPushInFlight) {
+      driveSyncAutoPushPending = true;
+      return;
+    }
+    driveSyncAutoPushInFlight = true;
+    lastAutoPushUpdatedAt = nowIso;
+    const reasons = Array.from(driveSyncPendingReasons);
+    driveSyncPendingReasons.clear();
+
+    chrome.runtime.sendMessage({
+      action: 'DRIVE_SYNC_NOW',
+      mode: 'push',
+      localData,
+      localUpdatedAt: nowIso,
+      interactive: false
+    }, (res) => {
+      driveSyncAutoPushInFlight = false;
+      if (chrome.runtime.lastError || !res) {
+        const msg = chrome.runtime.lastError ? chrome.runtime.lastError.message : '応答なし';
+        if (typeof addAppLog === 'function') addAppLog('drive', 'Google Drive自動保存失敗', msg);
+      } else if (res.skipped) {
+        // 未連携時は静かにスキップする
+      } else if (res.success) {
+        if (typeof addAppLog === 'function') {
+          addAppLog('drive', 'Google Driveへ自動保存', reasons.length ? `対象: ${reasons.join(', ')}` : '設定変更を反映');
+        }
+      } else {
+        if (typeof addAppLog === 'function') {
+          addAppLog('drive', 'Google Drive自動保存失敗', res.error || 'エラー');
+        }
+      }
+      refreshDriveSyncUI();
+      if (driveSyncAutoPushPending && driveSyncScheduleTimer === null) {
+        driveSyncAutoPushPending = false;
+        scheduleDriveSync('pending');
+      }
+    });
+  }
+
+  function scheduleDriveSync(reason = '') {
     if (isApplyingRemoteSync || !isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    if (reason) driveSyncPendingReasons.add(String(reason));
     const immediateIso = new Date().toISOString();
     chrome.storage.local.get(['tubeFolio_drive_meta'], (res) => {
       const prevMeta = (res && res.tubeFolio_drive_meta) || {};
@@ -6329,10 +6505,12 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.storage.local.set({
           tubeFolio_sync_snapshot: { updatedAt: nowIso, data: localData },
           tubeFolio_drive_meta: { ...prevMeta, localUpdatedAt: nowIso, dirty: true }
+        }, () => {
+          refreshDriveSyncUI();
+          triggerAutoDrivePush(localData, nowIso);
         });
-        refreshDriveSyncUI();
       });
-    }, 800);
+    }, DRIVE_AUTO_SAVE_DELAY_MS);
   }
 
   if (isExtensionEnv && chrome.storage && chrome.storage.onChanged) {
@@ -6341,7 +6519,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const metaNew = changes.tubeFolio_drive_meta && changes.tubeFolio_drive_meta.newValue;
       const snapNew = changes.tubeFolio_sync_snapshot && changes.tubeFolio_sync_snapshot.newValue;
       if (metaNew && metaNew.dirty === false && snapNew && snapNew.data) {
-        if (driveSyncScheduleTimer !== null) return;
+        if (driveSyncScheduleTimer !== null || driveSyncAutoPushInFlight) return;
+        if (lastAutoPushUpdatedAt && snapNew.updatedAt === lastAutoPushUpdatedAt) {
+          refreshDriveSyncUI();
+          return;
+        }
         applySyncData(snapNew.data);
         refreshDriveSyncUI();
       } else if (metaNew) {
@@ -6440,14 +6622,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const rows = [
       { name: 'フォルダ設定・アイコン', value: `フォルダ: ${folderList.length}個 / PNGアイコン: ${pngIconCount}個 / 登録ch: ${totalFolderChannels}件`, mode: '通常同期' },
-      { name: 'フォルダ管理（最新日）', value: `${Object.keys(data.channelInsights || {}).length} チャンネル`, mode: 'マージ共有' },
+      { name: 'ホバー・最新日キャッシュ', value: `${Object.keys(data.channelInsights || {}).length} チャンネル`, mode: 'マージ共有' },
       { name: '再生リストの並び順', value: `並び順設定: ${playlistOrderCount} 件`, mode: '通常同期' },
       { name: 'ブックマーク', value: `${bookmarkCount} 件（詳細キャッシュ: ${bookmarkVideoCacheCount} 件）`, mode: '通常同期' },
       { name: 'URL追加動画', value: `${customVideoCount} 件`, mode: '通常同期' },
       { name: 'タグ検索データ', value: `収集タグ ${tagCount} 件（ピン留め ${pinnedTagCount} 件） / 除外 ${blockedTagCount} 件 / 上限 ${maxTagsCount} 件`, mode: '常に統合' },
-      { name: '登録補助データ', value: `${assistEnabled ? 'ON' : 'OFF'}（${assistKwFolders}フォルダ / キーワード ${assistTotalKeywords}個）`, mode: '常に統合' },
-      { name: 'スキャンデータ（特徴語・候補）', value: `特徴語 ${Object.keys(data.assistChannelFeatures || {}).length} ch / 候補 ${Object.keys(data.assistScanResults || {}).length} 件`, mode: 'マージ共有' },
-      { name: 'AI判定キャッシュ', value: `判定済み ${Object.keys(data.assistAiResults || {}).length} ch`, mode: 'マージ共有' },
+      { name: '登録補助データ', value: `${assistEnabled ? 'ON' : 'OFF'}（${assistKwFolders}フォルダ / キーワード ${assistTotalKeywords}個）`, mode: '通常同期' },
+      { name: 'スキャンデータ（特徴語・候補）', value: `特徴語 ${Object.keys(data.assistChannelFeatures || {}).length} ch / 候補 ${Object.keys(data.assistScanResults || {}).length} 件`, mode: '通常同期' },
+      { name: 'AI判定キャッシュ', value: `判定済み ${Object.keys(data.assistAiResults || {}).length} ch`, mode: '通常同期' },
       { name: '通知設定・履歴', value: `通知 ${notifyEnabled ? 'ON' : 'OFF'}（${notifyInterval}分） / チャンネル ${(data.notifyChannelIds || []).length}件 / キーワード ${(data.notifyKeywords || []).length}件 / 履歴 ${(data.notificationHistory || []).length}件`, mode: '通常同期' },
       { name: '環境設定（表示・再生）', value: `${themeLabel} / ${playbackLabel} / ${viewModeLabel} / 動画${gs.videoCols || 4}列・ショート${gs.shortsCols || 6}列`, mode: '通常同期' },
       { name: 'フィルタ・並び替え設定', value: `視聴済み非表示: ${gs.hideWatchedVideos ? 'ON' : 'OFF'} / メンバー限定非表示: ${gs.hideMembersOnlyVideos ? 'ON' : 'OFF'} / 並び順: ${gs.sortOrder || 'recommended'}（再生リスト: ${gs.playlistSortOrder || 'recommended'}・${gs.playlistVideoCols || 'auto'}列）`, mode: '通常同期' },
@@ -7457,9 +7639,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   const playlistSortSelect = document.getElementById('playlistSortSelect');
-  if (playlistSortSelect) playlistSortSelect.addEventListener('change', () => renderPlaylistVideos());
+  if (playlistSortSelect) playlistSortSelect.addEventListener('change', () => {
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
+    renderPlaylistVideos();
+  });
   const playlistVideoColsSelect = document.getElementById('playlistVideoColsSelect');
-  if (playlistVideoColsSelect) playlistVideoColsSelect.addEventListener('change', () => renderPlaylistVideos());
+  if (playlistVideoColsSelect) playlistVideoColsSelect.addEventListener('change', () => {
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
+    renderPlaylistVideos();
+  });
   updatePlaylistFilterButtonsUI();
 
   const playlistPlayAllBtn = document.getElementById('playlistPlayAllBtn');
@@ -8470,6 +8658,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       localStorage.setItem('tubeFolio_trends_prefs', JSON.stringify({ hours: trendsHours, category: trendsCategory }));
     } catch (_) {}
+    if (typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
   }
 
   function formatTrendVolume(vol) {
@@ -8822,7 +9011,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       searchFilterScope = btn.getAttribute('data-search-scope') || 'all';
-        updateSearchMenuUI();
+      updateSearchMenuUI();
       executeToolbarSearch({ trigger: 'scope' });
     });
   });
@@ -9704,7 +9893,9 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   var assistChannelFeatures = {};
   var assistAiResults = {};
+  const ASSIST_CLEARED_MAP_KEY = 'tubeFolio_assist_cleared_map';
   var assistAppliedScanMap = {};
+  var assistClearedMap = {};
   try {
     const rawAssist = localStorage.getItem(ASSIST_SETTINGS_KEY);
     if (rawAssist) {
@@ -9721,6 +9912,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (rawFeat) {
       const pf = JSON.parse(rawFeat);
       if (pf && typeof pf === 'object') assistChannelFeatures = pf;
+    }
+    const rawCleared = localStorage.getItem(ASSIST_CLEARED_MAP_KEY);
+    if (rawCleared) {
+      const pc = JSON.parse(rawCleared);
+      if (pc && typeof pc === 'object' && !Array.isArray(pc)) assistClearedMap = pc;
     }
     const rawAi = localStorage.getItem(ASSIST_AI_RESULTS_KEY);
     if (rawAi) {
@@ -9877,6 +10073,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!skipDriveSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('assistScanResults');
   }
 
+  function saveAssistClearedMap(skipDriveSync = false) {
+    try { localStorage.setItem(ASSIST_CLEARED_MAP_KEY, JSON.stringify(assistClearedMap)); } catch (_) {}
+    if (isExtensionEnv && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ tubeFolio_assist_cleared_map: assistClearedMap }).catch(() => {});
+    }
+    if (!skipDriveSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('assistClearedMap');
+  }
   function saveAssistAiResults(skipDriveSync = false) {
     try { localStorage.setItem(ASSIST_AI_RESULTS_KEY, JSON.stringify(assistAiResults)); } catch (_) {}
     if (isExtensionEnv && chrome.storage && chrome.storage.local) {
@@ -10475,7 +10678,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const lTitlesLow = (ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 15).map(v => v.title || '') : []).join(' ').toLowerCase();
     const allTitlesLow = `${vTitlesLow} ${sTitlesLow} ${lTitlesLow}`;
 
-    let best = null;
+    const scoredList = [];
     for (const f of activeFolders) {
       const kws = assistSettings.folderKeywords[f.id] || [];
       let score = 0;
@@ -10497,12 +10700,20 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (score > 0) {
         const depth = getFolderFullPath(f.id).split('/').length;
-        if (!best || score > best.score || (score === best.score && depth > best.depth)) {
-          best = { folder: f, score, hits: hits.slice(0, 4), depth };
-        }
+        scoredList.push({ folder: f, score, hits: hits.slice(0, 4), depth });
       }
     }
-    return { best, topWords };
+    scoredList.sort((a, b) => b.score - a.score || b.depth - a.depth);
+    const best = scoredList[0] || null;
+    const keywordHints = scoredList.slice(0, 5).map((x) => ({
+      folderPath: getFolderFullPath(x.folder.id),
+      score: x.score,
+      hits: x.hits,
+      folderKeywords: (assistSettings && assistSettings.folderKeywords && Array.isArray(assistSettings.folderKeywords[x.folder.id]))
+        ? assistSettings.folderKeywords[x.folder.id].slice(0, 6)
+        : []
+    }));
+    return { best, topWords, keywordHints };
   }
 
   function populateAssistFolderSelects() {
@@ -10572,6 +10783,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ? 'px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-medium cursor-pointer'
         : 'px-2 py-1 rounded-lg border border-lenval-border dark:border-stone-700 text-[11px] cursor-pointer hover:bg-lenval-surface dark:hover:bg-stone-800';
     });
+    if (typeof updateLlmBatchBtnLabel === 'function') updateLlmBatchBtnLabel();
   }
 
   function renderAssistScanResults() {
@@ -10686,25 +10898,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // 既存のAI判定結果のうち、未ロックかつキーワード一致が無い（または低スコア）ものを候補へ引き継ぐ
     if (assistAiResults && typeof assistAiResults === 'object') {
       Object.entries(assistAiResults).forEach(([chId, ai]) => {
-        if (!ai || ai.status !== 'matched' || !ai.folderId) return;
+        if (!ai || (ai.status !== 'matched' && ai.status !== 'new_folder')) return;
         if (isChannelFolderLocked(chId)) return;
-        const targetFolder = getFolder(ai.folderId);
-        if (!targetFolder) return;
+        const resolvedExisting = ai.folderId ? getFolder(ai.folderId) : (ai.folderPath && typeof resolveFolderByAiPath === 'function' ? resolveFolderByAiPath(ai.folderPath) : null);
+        if (ai.status === 'matched' && !resolvedExisting) return;
+        if (ai.status === 'new_folder' && !ai.folderPath && !resolvedExisting) return;
         const belong = folders.filter(f => f.channelIds.includes(chId));
-        if (belong.length === 1 && belong[0].id === targetFolder.id) return;
+        if (resolvedExisting && belong.length === 1 && belong[0].id === resolvedExisting.id) return;
         const existing = assistScanByChannel.get(chId);
         if (existing && existing.score >= 10) return;
         const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
         const feat = assistChannelFeatures[chId] || null;
         const topWords = (feat && Array.isArray(feat.topWords)) ? feat.topWords : [];
+        const isNewProp = !resolvedExisting;
         const mergedItem = {
           channelId: chId,
           channelTitle: ch.title,
           kind: belong.length === 0 ? 'new' : 'move',
           currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
-          folderId: targetFolder.id,
-          folderPath: getFolderFullPath(targetFolder.id),
-          folderColor: targetFolder.color,
+          folderId: resolvedExisting ? resolvedExisting.id : '',
+          folderPath: resolvedExisting ? getFolderFullPath(resolvedExisting.id) : String(ai.folderPath || ''),
+          proposedFolderPath: isNewProp ? String(ai.folderPath || '') : '',
+          newFolderSuggested: isNewProp,
+          folderColor: resolvedExisting ? resolvedExisting.color : '#8B5CF6',
           score: existing ? existing.score : 0,
           hits: existing ? existing.hits : [],
           topWords,
@@ -10732,6 +10948,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function applyAssistMatchItem(m, mode, skipSave = false) {
     if (!m) return;
+    if (m.newFolderSuggested && !m.folderId) {
+      const created = ensureFolderByPath(m.proposedFolderPath || m.folderPath);
+      if (!created) return;
+      m.folderId = created.id;
+      m.folderPath = getFolderFullPath(created.id);
+      m.folderColor = created.color;
+      m.newFolderSuggested = false;
+      if (assistAiResults && assistAiResults[m.channelId]) {
+        assistAiResults[m.channelId].folderId = created.id;
+        assistAiResults[m.channelId].folderPath = m.folderPath;
+        assistAiResults[m.channelId].status = 'matched';
+        assistAiResults[m.channelId].newFolder = false;
+        if (!skipSave) saveAssistAiResults(true);
+      }
+    }
     if (mode === 'move') {
       folders.forEach((f) => {
         const idx = f.channelIds.indexOf(m.channelId);
@@ -10742,7 +10973,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (target && !target.channelIds.includes(m.channelId)) {
       target.channelIds.push(m.channelId);
     }
-    if (m.manualChanged && assistSettings.autoLockOnManualMove) {
+    if (m.manualChanged) {
       setChannelFolderLocked(m.channelId, true, true);
       if (!skipSave) saveAssistSettings();
     }
@@ -10851,9 +11082,17 @@ document.addEventListener('DOMContentLoaded', () => {
   if (manageAssistApplyAllBtn) {
     manageAssistApplyAllBtn.addEventListener('click', () => {
       const visibleChIds = new Set(getFilteredManageChannels().map(c => c.id));
-      const targets = Array.from(assistScanByChannel.values()).filter(m => !m.skipped && visibleChIds.has(m.channelId));
+      const allVisibleCandidates = Array.from(assistScanByChannel.values()).filter(m => !m.skipped && visibleChIds.has(m.channelId));
+      const targets = allVisibleCandidates.filter(m => !m.newFolderSuggested && !isChannelFolderLocked(m.channelId));
+      const skippedNewCount = allVisibleCandidates.filter(m => m.newFolderSuggested).length;
+      const skippedLockedCount = allVisibleCandidates.filter(m => !m.newFolderSuggested && isChannelFolderLocked(m.channelId)).length;
       if (targets.length === 0) {
-        showToast('適用できる候補がありません');
+        const reasons = [];
+        if (skippedNewCount > 0) reasons.push(`新規提案 ${skippedNewCount}件`);
+        if (skippedLockedCount > 0) reasons.push(`🔒固定 ${skippedLockedCount}件`);
+        showToast(reasons.length > 0
+          ? `適用できる既存候補がありません（${reasons.join('・')} は除外）`
+          : '適用できる候補がありません');
         return;
       }
       const mode = 'move';
@@ -10874,7 +11113,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       renderAssistScanResults();
       addAppLog('folder', '自動振り分け一括適用', `${appliedIds.size}件を適用 (${mode})`);
-      showToast(`${appliedIds.size} チャンネルを振り分けました`);
+      const excl = [];
+      if (skippedNewCount > 0) excl.push(`新規提案 ${skippedNewCount}件`);
+      if (skippedLockedCount > 0) excl.push(`🔒固定 ${skippedLockedCount}件`);
+      showToast(excl.length > 0
+        ? `${appliedIds.size} チャンネルを振り分けました（${excl.join('・')} は除外）`
+        : `${appliedIds.size} チャンネルを振り分けました`);
     });
   }
 
@@ -11042,10 +11286,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const m = assistScanByChannel.get(chId);
         const f = getFolder(newFid);
         if (m && f) {
+          if (m.originalFolderId === undefined) m.originalFolderId = m.folderId;
           m.folderId = f.id;
           m.folderPath = getFolderFullPath(f.id);
           m.folderColor = f.color;
-          m.manualChanged = true;
+          m.manualChanged = (f.id !== m.originalFolderId);
           m.updatedAt = Date.now();
           saveAssistScanResults();
           renderManageChannelTable();
@@ -11066,13 +11311,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const chId = applyBtn.getAttribute('data-assist-apply-ch');
         const m = assistScanByChannel.get(chId);
         if (!m) return;
+        if (m.newFolderSuggested && !m.folderId) {
+          const inp = manageTbodyLock.querySelector(`[data-assist-newfolder-input="${CSS.escape(chId)}"]`);
+          const editedPath = inp ? inp.value.trim().replace(/^\/+|\/+$/g, '') : (m.proposedFolderPath || m.folderPath || '');
+          if (!editedPath) {
+            showToast('作成するフォルダ名を入力してください');
+            return;
+          }
+          m.proposedFolderPath = editedPath;
+          m.folderPath = editedPath;
+        }
+        const wasNew = !!m.newFolderSuggested;
         const mode = 'move';
         applyAssistMatchItem(m, mode, false);
         markAssistScanApplied(chId, m.folderId);
         assistScanMatches = assistScanMatches.filter(x => x.channelId !== chId);
         saveAssistScanResults();
         renderAssistScanResults();
-        showToast(`「${m.channelTitle}」を「${m.folderPath}」へ適用しました`);
+        showToast(wasNew
+          ? `フォルダ「${m.folderPath}」を作成し、「${m.channelTitle}」を適用しました`
+          : `「${m.channelTitle}」を「${m.folderPath}」へ適用しました`);
         return;
       }
       const skipBtn = e.target.closest('[data-assist-skip-ch]');
@@ -11126,18 +11384,62 @@ document.addEventListener('DOMContentLoaded', () => {
         const origHtml = aiBtn.innerHTML;
         aiBtn.textContent = '…';
         aiBtn.disabled = true;
-        classifySingleChannelWithLlm(chId).finally(() => {
+        manageLlmRecentLogs = [];
+        classifySingleChannelWithLlm(chId, false, { index: 1, total: 1, isSingle: true }).finally(() => {
           aiBtn.innerHTML = origHtml;
           aiBtn.disabled = false;
         });
         return;
       }
+      const clearBtn = e.target.closest('[data-assist-clear-ch]');
+      if (clearBtn) {
+        e.stopPropagation();
+        const chId = clearBtn.getAttribute('data-assist-clear-ch');
+        if (chId) clearChannelAssistData(chId);
+        return;
+      }
       const remBtn = e.target.closest('[data-manage-remove-ch]');
-      if (remBtn && assistSettings.autoLockOnManualMove) {
+      if (remBtn) {
         const chId = remBtn.getAttribute('data-manage-remove-ch');
-        if (chId) setChannelFolderLocked(chId, true, false);
+        if (chId) {
+          setTimeout(() => {
+            const stillInFolder = Array.isArray(folders) && folders.some(f => Array.isArray(f.channelIds) && f.channelIds.includes(chId));
+            if (!stillInFolder && isChannelFolderLocked(chId)) {
+              setChannelFolderLocked(chId, false, false);
+            }
+          }, 0);
+        }
       }
     });
+    manageTbodyLock.addEventListener('input', (e) => {
+      const nfInp = e.target.closest('[data-assist-newfolder-input]');
+      if (!nfInp) return;
+      const chId = nfInp.getAttribute('data-assist-newfolder-input');
+      const m = assistScanByChannel.get(chId);
+      if (m && m.newFolderSuggested) {
+        const val = nfInp.value.trim().replace(/^\/+|\/+$/g, '');
+        m.proposedFolderPath = val;
+        m.folderPath = val;
+      }
+    });
+  }
+
+  function clearChannelAssistData(chId) {
+    if (!chId) return;
+    assistScanByChannel.delete(chId);
+    assistScanMatches = assistScanMatches.filter(x => x.channelId !== chId);
+    if (assistAppliedScanMap && assistAppliedScanMap[chId]) delete assistAppliedScanMap[chId];
+    if (assistAiResults && assistAiResults[chId]) delete assistAiResults[chId];
+    if (assistChannelFeatures && assistChannelFeatures[chId]) delete assistChannelFeatures[chId];
+    assistClearedMap[chId] = Date.now();
+    saveAssistClearedMap(true);
+    saveAssistScanResults();
+    saveAssistAiResults();
+    saveAssistChannelFeatures();
+    renderAssistScanResults();
+    const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId);
+    const chTitle = (ch && ch.title) || chId;
+    showToast(`「${chTitle}」のAI判定・単語データをクリアしました（次回AI判定時に最新情報を再取得します）`);
   }
 
   // 設定 > 登録補助インポート & ロック設定イベント
@@ -11214,11 +11516,175 @@ document.addEventListener('DOMContentLoaded', () => {
   // ローカル LLM (Ollama) 連携
   // =====================================================================
   const LOCAL_LLM_SETTINGS_KEY = 'tubeFolio_local_llm_settings';
-  const LLM_SCORE_RANGE_OPTIONS = ['0-10', '11-20', '21-30', '31-40', '41-50', '51-60', '61-70', '71-80', '81-90', '91-100', '101+', 'all'];
-  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '', scoreThreshold: '0-10' };
+  const LLM_SCORE_RANGE_OPTIONS = ['unassigned', '0-10', '11-20', '21-30', '31-40', '41-50', '51-60', '61-70', '71-80', '81-90', '91-100', 'all'];
+  const LLM_LOCK_FILTER_OPTIONS = ['unlocked', 'locked', 'all'];
+  let localLlmSettings = { endpoint: 'http://127.0.0.1:11434', model: '', scoreThreshold: 'unassigned', lockFilter: 'unlocked', includeJudged: false };
   let localLlmModelsLoaded = false;
   let localLlmBatchRunning = false;
   let localLlmBatchStopRequested = false;
+  let manageLlmRecentLogs = [];
+  let activeLlmStreamPort = null;
+  let activeLlmElapsedTimer = null;
+
+  function truncateLlmPreviewText(text, maxLen = 40) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    return s.length > maxLen ? `${s.slice(0, maxLen)}…` : s;
+  }
+
+  function updateLlmLivePanel({
+    visible = true,
+    statusText = '',
+    phaseText = '',
+    phaseTone = 'running',
+    model = '',
+    current = 0,
+    total = 0,
+    channelTitle = '',
+    payload = null
+  } = {}) {
+    const panel = document.getElementById('manageLlmLivePanel');
+    if (!panel) return;
+    if (!visible) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+
+    const statusEl = document.getElementById('manageLlmLiveStatus');
+    const modelEl = document.getElementById('manageLlmLiveModel');
+    const phaseEl = document.getElementById('manageLlmLivePhase');
+    const barEl = document.getElementById('manageLlmLiveProgressBar');
+    const chEl = document.getElementById('manageLlmLiveChannel');
+    const sentEl = document.getElementById('manageLlmLiveSentData');
+    const recentEl = document.getElementById('manageLlmLiveRecent');
+
+    if (statusEl && statusText) statusEl.textContent = statusText;
+    if (modelEl) modelEl.textContent = model || localLlmSettings.model || '-';
+    if (phaseEl) {
+      phaseEl.textContent = phaseText || '';
+      const toneClassMap = {
+        info: 'px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-medium',
+        running: 'px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium',
+        done: 'px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium',
+        error: 'px-1.5 py-0.5 rounded bg-red-500/15 text-red-700 dark:text-red-300 text-[10px] font-medium'
+      };
+      phaseEl.className = toneClassMap[phaseTone] || toneClassMap.running;
+    }
+    if (barEl && total > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((current / total) * 100)));
+      barEl.style.width = `${pct}%`;
+    }
+    if (chEl && channelTitle !== undefined) {
+      chEl.textContent = channelTitle || '-';
+    }
+    if (sentEl) {
+      if (payload) {
+        const descLine = payload.descriptionLength > 0
+          ? `${payload.descriptionLength}文字「${escapeHtml(truncateLlmPreviewText(payload.descriptionPreview, 44))}」`
+          : 'なし';
+        const wordsPreview = payload.topWords.length > 0
+          ? `${payload.topWords.length}件（${payload.topWords.slice(0, 8).map(w => escapeHtml(w)).join(' / ')}${payload.topWords.length > 8 ? ' …' : ''}）`
+          : 'なし';
+        const titlesPreview = payload.titles.length > 0
+          ? `計${payload.titles.length}件（動画${payload.videoCount} / Short${payload.shortCount} / LIVE${payload.liveCount}）: ${payload.titles.slice(0, 3).map(t => `「${escapeHtml(truncateLlmPreviewText(t, 24))}」`).join(' ')}${payload.titles.length > 3 ? ' …' : ''}`
+          : 'なし';
+        const hintsPreview = Array.isArray(payload.keywordHints) && payload.keywordHints.length > 0
+          ? `${payload.keywordHints.length}件（${payload.keywordHints.map(h => `${escapeHtml(h.folderPath)}(${Number(h.score) || 0}pt)`).join(' / ')}）`
+          : 'なし';
+        sentEl.innerHTML = [
+          `<div><span class="text-lenval-muted dark:text-stone-400">送信データ:</span> 候補フォルダ ${payload.folderCount}件（うちキーワード付き ${payload.folderWithKwCount || 0}件） ・ 説明欄 ${descLine}</div>`,
+          `<div><span class="text-lenval-muted dark:text-stone-400">登録補助一致ヒント:</span> ${hintsPreview}</div>`,
+          `<div><span class="text-lenval-muted dark:text-stone-400">頻出単語:</span> ${wordsPreview}</div>`,
+          `<div><span class="text-lenval-muted dark:text-stone-400">動画タイトル:</span> ${titlesPreview}</div>`
+        ].join('');
+      } else {
+        sentEl.innerHTML = '<div class="text-lenval-muted dark:text-stone-400">チャンネルの最新動画・説明欄・頻出単語を準備しています…</div>';
+      }
+    }
+    if (recentEl) {
+      if (manageLlmRecentLogs.length === 0) {
+        recentEl.innerHTML = '';
+      } else {
+        recentEl.innerHTML = manageLlmRecentLogs.map((item) => {
+          const badge = item.status === 'matched'
+            ? '<span class="text-emerald-600 dark:text-emerald-400 font-semibold">✓</span>'
+            : (item.status === 'new_folder'
+              ? '<span class="text-violet-600 dark:text-violet-400 font-semibold">＋</span>'
+              : (item.status === 'error'
+                ? '<span class="text-red-600 dark:text-red-400 font-semibold">!</span>'
+                : '<span class="text-stone-500 dark:text-stone-400 font-semibold">-</span>'));
+          const reasonText = item.reason ? ` <span class="text-lenval-muted dark:text-stone-400">(${escapeHtml(item.reason)})</span>` : '';
+          return `<div class="break-words leading-relaxed">${badge} <span class="font-medium text-lenval-dark dark:text-stone-200">${escapeHtml(item.channelTitle)}</span> → <span class="text-amber-700 dark:text-amber-300">${escapeHtml(item.folderLabel)}</span>${reasonText}</div>`;
+        }).join('');
+      }
+    }
+  }
+
+  const manageLlmLiveCloseBtn = document.getElementById('manageLlmLiveCloseBtn');
+  if (manageLlmLiveCloseBtn) {
+    manageLlmLiveCloseBtn.addEventListener('click', () => updateLlmLivePanel({ visible: false }));
+  }
+
+  const manageLlmLivePromptToggleBtn = document.getElementById('manageLlmLivePromptToggleBtn');
+  if (manageLlmLivePromptToggleBtn) {
+    manageLlmLivePromptToggleBtn.addEventListener('click', () => {
+      const box = document.getElementById('manageLlmLivePromptBox');
+      if (!box) return;
+      const willShow = box.classList.contains('hidden');
+      box.classList.toggle('hidden', !willShow);
+      manageLlmLivePromptToggleBtn.textContent = willShow ? '送信プロンプトを隠す' : '送信プロンプトを見る';
+    });
+  }
+
+  function updateLlmStreamView({
+    thinkingText = '',
+    contentText = '',
+    metaText,
+    promptText,
+    timerText,
+    phaseText,
+    phaseTone = 'running'
+  } = {}) {
+    if (timerText !== undefined) {
+      const timerEl = document.getElementById('manageLlmLiveTimer');
+      if (timerEl) timerEl.textContent = timerText;
+    }
+    if (phaseText) {
+      const phaseEl = document.getElementById('manageLlmLivePhase');
+      if (phaseEl) {
+        phaseEl.textContent = phaseText;
+        const toneClassMap = {
+          info: 'px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-medium',
+          running: 'px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium',
+          done: 'px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium',
+          error: 'px-1.5 py-0.5 rounded bg-red-500/15 text-red-700 dark:text-red-300 text-[10px] font-medium'
+        };
+        phaseEl.className = toneClassMap[phaseTone] || toneClassMap.running;
+      }
+    }
+    if (metaText !== undefined) {
+      const metaEl = document.getElementById('manageLlmLiveStreamMeta');
+      if (metaEl) metaEl.textContent = metaText;
+    }
+    if (promptText !== undefined) {
+      const promptEl = document.getElementById('manageLlmLivePromptBox');
+      if (promptEl) promptEl.textContent = promptText;
+    }
+    const streamEl = document.getElementById('manageLlmLiveStreamText');
+    if (streamEl) {
+      if (thinkingText && contentText) {
+        streamEl.textContent = `[思考]\n${thinkingText}\n\n[回答JSON]\n${contentText}`;
+      } else if (thinkingText) {
+        streamEl.textContent = `[思考]\n${thinkingText}`;
+      } else if (contentText) {
+        streamEl.textContent = `[回答JSON]\n${contentText}`;
+      } else {
+        streamEl.textContent = 'モデル応答待機中…';
+      }
+      streamEl.scrollTop = streamEl.scrollHeight;
+    }
+  }
 
   try {
     const rawLlm = JSON.parse(localStorage.getItem(LOCAL_LLM_SETTINGS_KEY) || 'null');
@@ -11228,11 +11694,18 @@ document.addEventListener('DOMContentLoaded', () => {
       if (typeof rawLlm.scoreThreshold === 'string' && LLM_SCORE_RANGE_OPTIONS.includes(rawLlm.scoreThreshold)) {
         localLlmSettings.scoreThreshold = rawLlm.scoreThreshold;
       }
+      if (typeof rawLlm.lockFilter === 'string' && LLM_LOCK_FILTER_OPTIONS.includes(rawLlm.lockFilter)) {
+        localLlmSettings.lockFilter = rawLlm.lockFilter;
+      }
+      if (typeof rawLlm.includeJudged === 'boolean') {
+        localLlmSettings.includeJudged = rawLlm.includeJudged;
+      }
     }
   } catch (_) {}
 
-  function saveLocalLlmSettings() {
+  function saveLocalLlmSettings(shouldSync = true) {
     try { localStorage.setItem(LOCAL_LLM_SETTINGS_KEY, JSON.stringify(localLlmSettings)); } catch (_) {}
+    if (shouldSync && typeof scheduleDriveSync === 'function') scheduleDriveSync('generalSettings');
   }
 
   function loadOllamaModels(showFeedback = false) {
@@ -11256,7 +11729,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!localLlmSettings.model || !res.models.includes(localLlmSettings.model)) {
           const preferred = res.models.find(m => /e2b|mini|3b|4b|7b|8b/i.test(m)) || res.models[0];
           localLlmSettings.model = preferred;
-          saveLocalLlmSettings();
+          saveLocalLlmSettings(false);
         }
         sel.innerHTML = res.models.map(m => `<option value="${escapeHtml(m)}"${m === localLlmSettings.model ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
         if (showFeedback) showToast(`Ollama モデルを ${res.models.length} 件読み込みました`);
@@ -11274,7 +11747,36 @@ document.addEventListener('DOMContentLoaded', () => {
     return folders.find(f => f.name === raw || f.name === lastSeg) || null;
   }
 
-  async function classifySingleChannelWithLlm(chId, silent = false) {
+  function ensureFolderByPath(rawPath) {
+    const segs = String(rawPath || '')
+      .split('/')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (segs.length === 0) return null;
+    let parentId = null;
+    let targetFolder = null;
+    for (const seg of segs) {
+      let existing = folders.find(f => (f.parentId || null) === parentId && f.name === seg);
+      if (!existing) {
+        existing = {
+          id: genFolderId(),
+          name: seg,
+          parentId,
+          color: '#10B981',
+          icon: 'folder',
+          iconImage: null,
+          channelIds: [],
+          createdAt: new Date().toISOString()
+        };
+        folders.push(existing);
+      }
+      parentId = existing.id;
+      targetFolder = existing;
+    }
+    return targetFolder;
+  }
+
+  async function classifySingleChannelWithLlm(chId, silent = false, batchCtx = null) {
     if (!chId) return false;
     if (!isExtensionEnv || !chrome.runtime || !chrome.runtime.sendMessage) {
       if (!silent) showToast('Chrome拡張機能環境でのみ利用できます');
@@ -11287,45 +11789,284 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!silent) showToast('Ollama モデルが見つかりません');
       return false;
     }
+    const curIdx = batchCtx ? batchCtx.index : 1;
+    const totalCnt = batchCtx ? batchCtx.total : 1;
+    const isSingle = !batchCtx || !!batchCtx.isSingle;
+    const statusBase = !isSingle ? `✨ AI判定中 ${curIdx} / ${totalCnt}` : '✨ AI判定中';
+
     const ch = subscribedChannels.find(c => c.id === chId) || findChannelInfo(chId) || { id: chId, title: chId };
-    if (!channelInsightsCache[chId]) {
+    const clearedAtForAi = (typeof assistClearedMap === 'object' && assistClearedMap) ? (Number(assistClearedMap[chId]) || 0) : 0;
+    const cachedInsForAi = channelInsightsCache[chId] || null;
+    const needRefreshForAi = !cachedInsForAi || !assistChannelFeatures[chId] || (clearedAtForAi > 0 && (Number(cachedInsForAi.fetchedAt) || 0) <= clearedAtForAi);
+    if (needRefreshForAi && !(batchCtx && batchCtx.skipInsightFetch)) {
+      updateLlmLivePanel({
+        visible: true,
+        statusText: statusBase,
+        phaseText: 'チャンネル情報取得中...',
+        phaseTone: 'info',
+        model: localLlmSettings.model,
+        current: curIdx,
+        total: totalCnt,
+        channelTitle: ch.title,
+        payload: null
+      });
       await new Promise((resolve) => {
         chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: chId, channelTitle: ch.title, force: false }, (res) => {
-          if (res && res.success && res.insight) channelInsightsCache[chId] = res.insight;
+          if (res && res.success && res.insight) { channelInsightsCache[chId] = res.insight; clearedInsightSkipHoverIds.delete(chId); }
           resolve();
         });
       });
     }
     const ins = channelInsightsCache[chId] || null;
-    const titles = [
-      ...(ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []),
-      ...(ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : [])
-    ].filter(Boolean);
+    const videoTitles = (ins && ins.items && Array.isArray(ins.items.video) ? ins.items.video.slice(0, 6).map(v => v.title) : []).filter(Boolean);
+    const shortTitles = (ins && ins.items && Array.isArray(ins.items.short) ? ins.items.short.slice(0, 4).map(v => v.title) : []).filter(Boolean);
+    const liveTitles = (ins && ins.items && Array.isArray(ins.items.live) ? ins.items.live.slice(0, 4).map(v => v.title) : []).filter(Boolean);
+    const titles = [...videoTitles, ...shortTitles, ...liveTitles];
+    const activeKwFolders = folders.filter(f => assistSettings && assistSettings.folderKeywords && Array.isArray(assistSettings.folderKeywords[f.id]) && assistSettings.folderKeywords[f.id].length > 0);
+    const scanScored = typeof scoreChannelAgainstFolders === 'function'
+      ? scoreChannelAgainstFolders(ch, activeKwFolders)
+      : { best: null, topWords: [], keywordHints: [] };
     const feat = assistChannelFeatures[chId] || null;
-    const topWords = (feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
-      ? feat.topWords
-      : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []);
-    const folderPaths = getOrderedFolderTreeList().map(({ folder: f }) => getFolderFullPath(f.id));
+    const topWords = (Array.isArray(scanScored.topWords) && scanScored.topWords.length > 0)
+      ? scanScored.topWords
+      : ((feat && Array.isArray(feat.topWords) && feat.topWords.length > 0)
+        ? feat.topWords
+        : (ins ? extractQuickTopWordsFromInsight(ch, ins) : []));
+    if (topWords.length > 0) {
+      assistChannelFeatures[chId] = { topWords, matchedKeywords: [], csvFolder: '', csvScore: 0, updatedAt: Date.now() };
+      if (!silent && typeof saveAssistChannelFeatures === 'function') saveAssistChannelFeatures();
+    }
+    const keywordHints = Array.isArray(scanScored.keywordHints) ? scanScored.keywordHints : [];
+    const desc = (ins && ins.description) || '';
+    const orderedFolders = getOrderedFolderTreeList();
+    const folderPaths = orderedFolders.map(({ folder: f }) => getFolderFullPath(f.id));
+    const folderDefs = orderedFolders.map(({ folder: f }) => ({
+      path: getFolderFullPath(f.id),
+      keywords: (assistSettings && assistSettings.folderKeywords && Array.isArray(assistSettings.folderKeywords[f.id]))
+        ? assistSettings.folderKeywords[f.id].slice(0, 20)
+        : []
+    }));
+    const folderWithKwCount = folderDefs.filter(d => d.keywords.length > 0).length;
+
+    const payloadInfo = {
+      folderCount: folderPaths.length,
+      folderWithKwCount,
+      keywordHints,
+      descriptionLength: String(desc).length,
+      descriptionPreview: String(desc).slice(0, 80),
+      topWords: Array.isArray(topWords) ? topWords : [],
+      titles,
+      videoCount: videoTitles.length,
+      shortCount: shortTitles.length,
+      liveCount: liveTitles.length
+    };
+    updateLlmLivePanel({
+      visible: true,
+      statusText: statusBase,
+      phaseText: 'AIへ送信・推論中...',
+      phaseTone: 'running',
+      model: localLlmSettings.model,
+      current: curIdx,
+      total: totalCnt,
+      channelTitle: ch.title,
+      payload: payloadInfo
+    });
+
+    updateLlmStreamView({
+      thinkingText: '',
+      contentText: '',
+      metaText: '',
+      promptText: '',
+      timerText: '0.0秒'
+    });
 
     const res = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({
-        action: 'OLLAMA_CLASSIFY_CHANNEL',
-        endpoint: localLlmSettings.endpoint,
-        model: localLlmSettings.model,
-        channel: { title: ch.title, description: (ins && ins.description) || '', titles, topWords },
-        folderPaths
-      }, (r) => resolve(chrome.runtime.lastError ? { success: false, error: chrome.runtime.lastError.message } : (r || { success: false })));
+      let settled = false;
+      let thinkingBuf = '';
+      let contentBuf = '';
+      const startedAt = Date.now();
+
+      if (activeLlmElapsedTimer) {
+        clearInterval(activeLlmElapsedTimer);
+        activeLlmElapsedTimer = null;
+      }
+      activeLlmElapsedTimer = setInterval(() => {
+        const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+        const timerEl = document.getElementById('manageLlmLiveTimer');
+        if (timerEl) timerEl.textContent = `${sec}秒`;
+      }, 100);
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (activeLlmElapsedTimer) {
+          clearInterval(activeLlmElapsedTimer);
+          activeLlmElapsedTimer = null;
+        }
+        if (activeLlmStreamPort === port) activeLlmStreamPort = null;
+        try { port.disconnect(); } catch (_) {}
+        resolve(result);
+      };
+
+      let port = null;
+      try {
+        port = chrome.runtime.connect({ name: 'ollama_classify_stream' });
+        activeLlmStreamPort = port;
+      } catch (err) {
+        finish({ success: false, error: err?.message || 'Port接続エラー' });
+        return;
+      }
+
+      port.onDisconnect.addListener(() => {
+        if (localLlmBatchStopRequested) {
+          finish({ success: false, aborted: true, error: '中断されました' });
+        } else {
+          finish({ success: false, aborted: false, error: '推論中に接続が切断されました（モデル応答タイムアウト）' });
+        }
+      });
+
+      port.onMessage.addListener((msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'ping') return;
+        if (msg.type === 'prompt') {
+          updateLlmStreamView({
+            thinkingText: thinkingBuf,
+            contentText: contentBuf,
+            promptText: `【System】\n${msg.systemPrompt || ''}\n\n【User】\n${msg.userPrompt || ''}`
+          });
+        } else if (msg.type === 'delta') {
+          thinkingBuf += msg.thinkingDelta || '';
+          contentBuf += msg.contentDelta || '';
+          const phaseText = msg.contentDelta
+            ? 'JSON回答を生成中...'
+            : (thinkingBuf ? 'AI思考中...' : 'AIへ送信・推論中...');
+          const metaText = `思考 ${thinkingBuf.length}文字 / 出力 ${contentBuf.length}文字`;
+          updateLlmStreamView({
+            thinkingText: thinkingBuf,
+            contentText: contentBuf,
+            metaText,
+            phaseText,
+            phaseTone: 'running'
+          });
+        } else if (msg.type === 'result') {
+          const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+          const tps = msg.stats && msg.stats.tokensPerSec ? ` ・ ${msg.stats.tokensPerSec} tok/s` : '';
+          updateLlmStreamView({
+            thinkingText: thinkingBuf || msg.thinking || '',
+            contentText: contentBuf || msg.rawContent || '',
+            timerText: `${sec}秒${tps}`
+          });
+          finish(msg);
+        }
+      });
+
+      try {
+        port.postMessage({
+          action: 'START',
+          endpoint: localLlmSettings.endpoint,
+          model: localLlmSettings.model,
+          channel: { title: ch.title, description: desc, titles, topWords },
+          folderPaths,
+          folderDefs,
+          keywordHints
+        });
+      } catch (err) {
+        finish({ success: false, error: err?.message || '送信エラー' });
+      }
     });
 
     if (!res || !res.success) {
-      if (!silent) showToast(`AI判定失敗: ${(res && res.error) || 'エラー'}`);
+      if (res && res.aborted) return false;
+      const errMsg = (res && res.error) || 'エラー';
+      manageLlmRecentLogs.unshift({ channelTitle: ch.title, status: 'error', folderLabel: '失敗', reason: errMsg });
+      if (manageLlmRecentLogs.length > 3) manageLlmRecentLogs.length = 3;
+      if (isSingle) {
+        updateLlmLivePanel({
+          visible: true,
+          statusText: '⚠ AI判定失敗',
+          phaseText: 'エラー',
+          phaseTone: 'error',
+          model: localLlmSettings.model,
+          current: 1,
+          total: 1,
+          channelTitle: ch.title,
+          payload: payloadInfo
+        });
+      }
+      if (!silent) showToast(`AI判定失敗: ${errMsg}`);
       return false;
     }
 
     const matchedFolder = resolveFolderByAiPath(res.folder);
+    const aiScore = Math.min(100, Math.max(0, Math.round(Number(res.score) || 0)));
+    const scanHits = (scanScored && scanScored.best && Array.isArray(scanScored.best.hits)) ? scanScored.best.hits : [];
     const now = Date.now();
     if (!matchedFolder) {
+      const proposedPath = String(res.folder || '').trim().replace(/^\/+|\/+$/g, '');
+      if (proposedPath && proposedPath !== '未分類') {
+        const proposedName = proposedPath.split('/').pop().trim();
+        assistAiResults[chId] = {
+          folderId: '',
+          folderName: proposedName,
+          folderPath: proposedPath,
+          newFolder: true,
+          score: aiScore,
+          reason: res.reason || '',
+          status: 'new_folder',
+          model: localLlmSettings.model,
+          evaluatedAt: now
+        };
+        saveAssistAiResults(silent);
+
+        manageLlmRecentLogs.unshift({
+          channelTitle: ch.title,
+          status: 'new_folder',
+          folderLabel: `＋ 新規提案: ${proposedPath} [${aiScore}pt]`,
+          reason: res.reason || ''
+        });
+        if (manageLlmRecentLogs.length > 3) manageLlmRecentLogs.length = 3;
+        if (isSingle) {
+          updateLlmLivePanel({
+            visible: true,
+            statusText: '✅ AI判定完了',
+            phaseText: '新規フォルダ提案',
+            phaseTone: 'done',
+            model: localLlmSettings.model,
+            current: 1,
+            total: 1,
+            channelTitle: ch.title,
+            payload: payloadInfo
+          });
+        }
+
+        const belong = folders.filter(f => f.channelIds.includes(chId));
+        if (assistAppliedScanMap && assistAppliedScanMap[chId]) delete assistAppliedScanMap[chId];
+        assistScanByChannel.set(chId, {
+          channelId: chId,
+          channelTitle: ch.title,
+          kind: belong.length === 0 ? 'new' : 'move',
+          currentLabel: belong.length === 0 ? '未分類' : belong.map(f => getFolderFullPath(f.id)).join(', '),
+          folderId: '',
+          folderPath: proposedPath,
+          proposedFolderPath: proposedPath,
+          newFolderSuggested: true,
+          folderColor: '#8B5CF6',
+          score: aiScore,
+          hits: scanHits,
+          topWords,
+          aiReason: res.reason || '',
+          aiSuggested: true,
+          skipped: false,
+          updatedAt: now
+        });
+        saveAssistScanResults(silent);
+        if (!silent) {
+          renderAssistScanResults();
+          showToast(`✨ AI新規フォルダ提案: 「${proposedPath}」（${aiScore}pt）`);
+        }
+        return true;
+      }
+
       assistAiResults[chId] = {
         folderId: '',
         folderName: res.folder || '未分類',
@@ -11336,14 +12077,36 @@ document.addEventListener('DOMContentLoaded', () => {
         evaluatedAt: now
       };
       saveAssistAiResults(silent);
+      manageLlmRecentLogs.unshift({
+        channelTitle: ch.title,
+        status: 'unassigned',
+        folderLabel: res.folder || '未分類',
+        reason: res.reason || '該当フォルダなし'
+      });
+      if (manageLlmRecentLogs.length > 3) manageLlmRecentLogs.length = 3;
+      if (isSingle) {
+        updateLlmLivePanel({
+          visible: true,
+          statusText: '✅ AI判定完了',
+          phaseText: '判定完了',
+          phaseTone: 'done',
+          model: localLlmSettings.model,
+          current: 1,
+          total: 1,
+          channelTitle: ch.title,
+          payload: payloadInfo
+        });
+      }
       if (!silent) showToast(`AI判定: 「${res.folder || '未分類'}」（該当フォルダなし）`);
       return false;
     }
 
+    const matchedPath = getFolderFullPath(matchedFolder.id);
     assistAiResults[chId] = {
       folderId: matchedFolder.id,
       folderName: matchedFolder.name,
-      folderPath: getFolderFullPath(matchedFolder.id),
+      folderPath: matchedPath,
+      score: aiScore,
       reason: res.reason || '',
       status: 'matched',
       model: localLlmSettings.model,
@@ -11351,7 +12114,27 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     saveAssistAiResults(silent);
 
-    const prev = assistScanByChannel.get(chId);
+    manageLlmRecentLogs.unshift({
+      channelTitle: ch.title,
+      status: 'matched',
+      folderLabel: `${matchedPath} [${aiScore}pt]`,
+      reason: res.reason || ''
+    });
+    if (manageLlmRecentLogs.length > 3) manageLlmRecentLogs.length = 3;
+    if (isSingle) {
+      updateLlmLivePanel({
+        visible: true,
+        statusText: '✅ AI判定完了',
+        phaseText: '判定完了',
+        phaseTone: 'done',
+        model: localLlmSettings.model,
+        current: 1,
+        total: 1,
+        channelTitle: ch.title,
+        payload: payloadInfo
+      });
+    }
+
     const belong = folders.filter(f => f.channelIds.includes(chId));
     if (assistAppliedScanMap && assistAppliedScanMap[chId]) delete assistAppliedScanMap[chId];
     assistScanByChannel.set(chId, {
@@ -11362,8 +12145,8 @@ document.addEventListener('DOMContentLoaded', () => {
       folderId: matchedFolder.id,
       folderPath: getFolderFullPath(matchedFolder.id),
       folderColor: matchedFolder.color,
-      score: prev ? prev.score : 0,
-      hits: prev ? prev.hits : [],
+      score: aiScore,
+      hits: scanHits,
       topWords,
       aiReason: res.reason || '',
       aiSuggested: true,
@@ -11387,10 +12170,29 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const manageLlmScoreThresholdSelect = document.getElementById('manageLlmScoreThresholdSelect');
   if (manageLlmScoreThresholdSelect) {
-    manageLlmScoreThresholdSelect.value = localLlmSettings.scoreThreshold || '0-10';
+    manageLlmScoreThresholdSelect.value = localLlmSettings.scoreThreshold || 'unassigned';
     manageLlmScoreThresholdSelect.addEventListener('change', (e) => {
-      localLlmSettings.scoreThreshold = e.target.value || '0-10';
+      localLlmSettings.scoreThreshold = e.target.value || 'unassigned';
       saveLocalLlmSettings();
+      updateLlmBatchBtnLabel();
+    });
+  }
+  const manageLlmLockFilterSelect = document.getElementById('manageLlmLockFilterSelect');
+  if (manageLlmLockFilterSelect) {
+    manageLlmLockFilterSelect.value = localLlmSettings.lockFilter || 'unlocked';
+    manageLlmLockFilterSelect.addEventListener('change', (e) => {
+      localLlmSettings.lockFilter = e.target.value || 'unlocked';
+      saveLocalLlmSettings();
+      updateLlmBatchBtnLabel();
+    });
+  }
+  const manageLlmRejudgeCb = document.getElementById('manageLlmRejudgeCb');
+  if (manageLlmRejudgeCb) {
+    manageLlmRejudgeCb.checked = !!localLlmSettings.includeJudged;
+    manageLlmRejudgeCb.addEventListener('change', (e) => {
+      localLlmSettings.includeJudged = !!e.target.checked;
+      saveLocalLlmSettings();
+      updateLlmBatchBtnLabel();
     });
   }
   const manageLlmEndpointInput = document.getElementById('manageLlmEndpointInput');
@@ -11407,60 +12209,244 @@ document.addEventListener('DOMContentLoaded', () => {
     manageLlmRefreshBtn.addEventListener('click', () => loadOllamaModels(true));
   }
 
+  function getLlmBatchTargets() {
+    const thresholdSel = document.getElementById('manageLlmScoreThresholdSelect');
+    const lockSel = document.getElementById('manageLlmLockFilterSelect');
+    const rejudgeCb = document.getElementById('manageLlmRejudgeCb');
+    const thresholdVal = (thresholdSel && thresholdSel.value) || localLlmSettings.scoreThreshold || 'unassigned';
+    const lockVal = (lockSel && lockSel.value) || localLlmSettings.lockFilter || 'unlocked';
+    const includeJudged = rejudgeCb ? !!rejudgeCb.checked : !!localLlmSettings.includeJudged;
+
+    const assignedSet = new Set();
+    (Array.isArray(folders) ? folders : []).forEach((f) => {
+      if (f && Array.isArray(f.channelIds)) {
+        f.channelIds.forEach(id => assignedSet.add(id));
+      }
+    });
+
+    const isUnassignedMode = thresholdVal === 'unassigned';
+    const isAll = thresholdVal === 'all';
+    const [minS, maxS] = (!isUnassignedMode && !isAll && thresholdVal.includes('-'))
+      ? thresholdVal.split('-').map(Number)
+      : [0, Infinity];
+
+    const filtered = getFilteredManageChannels().filter((ch) => {
+      if (!ch || !ch.id) return false;
+      const locked = isChannelFolderLocked(ch.id);
+      if (lockVal === 'unlocked' && locked) return false;
+      if (lockVal === 'locked' && !locked) return false;
+
+      if (!includeJudged) {
+        if (assistAiResults && assistAiResults[ch.id]) return false;
+        const cand = assistScanByChannel.get(ch.id);
+        if (cand && (cand.aiSuggested || cand.skipped)) return false;
+      }
+
+      if (isUnassignedMode) return !assignedSet.has(ch.id);
+      if (isAll) return true;
+      const cand = assistScanByChannel.get(ch.id);
+      if (!cand) return minS === 0;
+      const sc = Number(cand.score) || 0;
+      return sc >= minS && sc <= maxS;
+    });
+
+    // 未分類（未所属）チャンネルを常に先頭へ優先配置する
+    return filtered.sort((a, b) => {
+      const aUn = assignedSet.has(a.id) ? 1 : 0;
+      const bUn = assignedSet.has(b.id) ? 1 : 0;
+      return aUn - bUn;
+    });
+  }
+
+  function updateLlmBatchBtnLabel() {
+    const btn = document.getElementById('manageLlmBatchBtn');
+    if (!btn || localLlmBatchRunning) return;
+    const cnt = getLlmBatchTargets().length;
+    btn.textContent = `✨ AI判定 (${cnt}件)`;
+  }
+
   const manageLlmBatchBtn = document.getElementById('manageLlmBatchBtn');
   if (manageLlmBatchBtn) {
     manageLlmBatchBtn.addEventListener('click', async () => {
       if (localLlmBatchRunning) {
         localLlmBatchStopRequested = true;
+        if (activeLlmStreamPort) {
+          try { activeLlmStreamPort.disconnect(); } catch (_) {}
+          activeLlmStreamPort = null;
+        }
         return;
       }
       await loadOllamaModels(false);
       if (!localLlmSettings.model) {
-        showToast('Ollama に接続できませんでした');
+        showToast('Ollama に接続できませんでした（起動確認してください）');
         return;
       }
-      const thresholdSel = document.getElementById('manageLlmScoreThresholdSelect');
-      const thresholdVal = (thresholdSel && thresholdSel.value) || localLlmSettings.scoreThreshold || '0-10';
-      const isAll = thresholdVal === 'all';
-      const isOver101 = thresholdVal === '101+';
-      const [minS, maxS] = (!isAll && !isOver101) ? thresholdVal.split('-').map(Number) : [0, Infinity];
-      const targets = getFilteredManageChannels().filter((ch) => {
-        if (isChannelFolderLocked(ch.id)) return false;
-        if (assistAiResults && assistAiResults[ch.id]) return false;
-        const cand = assistScanByChannel.get(ch.id);
-        if (cand && (cand.aiSuggested || cand.skipped)) return false;
-        if (isAll) return true;
-        if (isOver101) return !!cand && (Number(cand.score) || 0) >= 101;
-        if (!cand) return minS === 0;
-        const sc = Number(cand.score) || 0;
-        return sc >= minS && sc <= maxS;
-      });
+      const targets = getLlmBatchTargets();
       if (targets.length === 0) {
+        const thresholdSel = document.getElementById('manageLlmScoreThresholdSelect');
         const condLabel = (thresholdSel && thresholdSel.selectedOptions && thresholdSel.selectedOptions[0])
           ? thresholdSel.selectedOptions[0].textContent
-          : thresholdVal;
-        showToast(`AI判定の対象（${condLabel}・未判定）がありません（判定済みはスキップされます）`);
+          : (localLlmSettings.scoreThreshold || '未分類');
+        showToast(`AI判定の対象（${condLabel}）がありません`);
         return;
       }
       localLlmBatchRunning = true;
       localLlmBatchStopRequested = false;
+      manageLlmRecentLogs = [];
       manageLlmBatchBtn.textContent = '停止';
       const progEl = document.getElementById('manageAssistProgress');
+
+      // 10チャンネル毎に「情報取得 → AI判定 → 保存・画面反映」を繰り返す
+      const CHUNK_SIZE = 10;
       let okCount = 0;
-      for (let i = 0; i < targets.length; i++) {
-        if (localLlmBatchStopRequested) break;
-        if (progEl) progEl.textContent = `✨ AI判定中 ${i + 1} / ${targets.length}`;
-        const ok = await classifySingleChannelWithLlm(targets[i].id, true);
-        if (ok) okCount++;
-        if ((i + 1) % 3 === 0) renderAssistScanResults();
+      let processedCount = 0;
+      let consecutiveErrorCount = 0;
+      let stoppedByError = false;
+
+      for (let chunkStart = 0; chunkStart < targets.length; chunkStart += CHUNK_SIZE) {
+        if (localLlmBatchStopRequested || stoppedByError) break;
+        const chunk = targets.slice(chunkStart, chunkStart + CHUNK_SIZE);
+        const chunkEnd = chunkStart + chunk.length;
+
+        // チャンク内フェーズ1: 未取得・クリア済みチャンネルの情報取得
+        const needFetch = chunk.filter((ch) => {
+          const ins = channelInsightsCache[ch.id];
+          const clearedAt = (typeof assistClearedMap === 'object' && assistClearedMap) ? (Number(assistClearedMap[ch.id]) || 0) : 0;
+          return !ins || !assistChannelFeatures[ch.id] || (clearedAt > 0 && (Number(ins.fetchedAt) || 0) <= clearedAt);
+        });
+        if (needFetch.length > 0 && isExtensionEnv && chrome.runtime && chrome.runtime.sendMessage) {
+          const batchSize = 4;
+          let fetchedDone = 0;
+          for (let i = 0; i < needFetch.length; i += batchSize) {
+            if (localLlmBatchStopRequested) break;
+            const batch = needFetch.slice(i, i + batchSize);
+            const reqStartedAt = Date.now();
+            await Promise.all(batch.map(ch => new Promise((resolve) => {
+              chrome.runtime.sendMessage({ action: 'FETCH_CHANNEL_INSIGHTS', channelId: ch.id, channelTitle: ch.title, force: true }, (res) => {
+                const clearedAt = (typeof assistClearedMap === 'object' && assistClearedMap) ? (Number(assistClearedMap[ch.id]) || 0) : 0;
+                if (clearedAt <= reqStartedAt && res && res.success && res.insight) {
+                  channelInsightsCache[ch.id] = res.insight;
+                  clearedInsightSkipHoverIds.delete(ch.id);
+                }
+                resolve();
+              });
+            })));
+            fetchedDone = Math.min(i + batchSize, needFetch.length);
+            if (progEl) progEl.textContent = `情報取得中（${chunkStart + 1}〜${chunkEnd} / ${targets.length}件）`;
+            updateLlmLivePanel({
+              visible: true,
+              statusText: `📡 情報取得中 ${fetchedDone} / ${needFetch.length}（全体 ${chunkStart + 1}〜${chunkEnd} / ${targets.length}件）`,
+              phaseText: '動画・説明欄を取得中...',
+              phaseTone: 'info',
+              model: localLlmSettings.model,
+              current: fetchedDone,
+              total: needFetch.length,
+              channelTitle: batch.map(b => b.title).join(', '),
+              payload: null
+            });
+          }
+          if (fetchedDone > 0 && typeof scheduleDriveSync === 'function') {
+            scheduleDriveSync('channelInsights');
+          }
+        }
+
+        // チャンク内フェーズ2: 取得済み10件を順次AI判定
+        for (let i = 0; i < chunk.length; i++) {
+          if (localLlmBatchStopRequested) break;
+          const globalIdx = chunkStart + i + 1;
+          if (progEl) progEl.textContent = `✨ AI判定中 ${globalIdx} / ${targets.length}`;
+          const ok = await classifySingleChannelWithLlm(chunk[i].id, true, { index: globalIdx, total: targets.length, isSingle: false, skipInsightFetch: true });
+          processedCount++;
+          if (ok) {
+            okCount++;
+            consecutiveErrorCount = 0;
+          } else if (manageLlmRecentLogs[0] && manageLlmRecentLogs[0].status === 'error') {
+            consecutiveErrorCount++;
+            if (consecutiveErrorCount >= 3) {
+              stoppedByError = true;
+              break;
+            }
+          } else {
+            consecutiveErrorCount = 0;
+          }
+          if (globalIdx % 3 === 0) renderAssistScanResults();
+        }
+
+        // チャンク単位で保存・画面反映（途中停止してもここまでの結果が残る）
+        if (typeof saveAssistChannelFeatures === 'function') saveAssistChannelFeatures();
+        saveAssistAiResults(false);
+        saveAssistScanResults(false);
+        renderAssistScanResults();
       }
       localLlmBatchRunning = false;
-      manageLlmBatchBtn.textContent = '✨ AI判定';
+      updateLlmBatchBtnLabel();
       if (progEl) progEl.textContent = '';
+      updateLlmLivePanel({
+        visible: true,
+        statusText: stoppedByError
+          ? `⚠ エラーが3回連続したため停止しました（${processedCount} / ${targets.length} 件処理）`
+          : (localLlmBatchStopRequested
+            ? `⏹ AI判定を停止しました（${processedCount} / ${targets.length} 件処理・${okCount} 件提案）`
+            : `✅ AI判定完了: ${okCount} / ${targets.length} 件を提案`),
+        phaseText: stoppedByError ? 'エラー停止' : (localLlmBatchStopRequested ? '停止' : '完了'),
+        phaseTone: stoppedByError ? 'error' : (localLlmBatchStopRequested ? 'info' : 'done'),
+        model: localLlmSettings.model,
+        current: processedCount,
+        total: targets.length
+      });
+      if (typeof saveAssistChannelFeatures === 'function') saveAssistChannelFeatures();
       saveAssistAiResults(false);
       saveAssistScanResults(false);
       renderAssistScanResults();
-      showToast(`✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
+      showToast(stoppedByError
+        ? 'Ollama エラーが連続したためAI判定を停止しました'
+        : `✨ AI判定完了: ${okCount} / ${targets.length} 件を提案しました`);
+    });
+  }
+
+  updateLlmBatchBtnLabel();
+
+  const manageLlmClearAllBtn = document.getElementById('manageLlmClearAllBtn');
+  if (manageLlmClearAllBtn) {
+    manageLlmClearAllBtn.addEventListener('click', () => {
+      if (localLlmBatchRunning) {
+        showToast('AI判定の実行中は一括クリアできません（先に停止してください）');
+        return;
+      }
+      const targets = getFilteredManageChannels().filter((ch) => {
+        if (!ch || !ch.id) return false;
+        return Boolean(
+          assistScanByChannel.has(ch.id) ||
+          (assistAiResults && assistAiResults[ch.id]) ||
+          (assistChannelFeatures && assistChannelFeatures[ch.id]) ||
+          (assistAppliedScanMap && assistAppliedScanMap[ch.id])
+        );
+      });
+      if (targets.length === 0) {
+        showToast('クリア対象のAI判定・単語データがありません');
+        return;
+      }
+      if (!confirm(`表示中の ${targets.length} チャンネルのAI判定・単語データを一括クリアしますか？\n（ホバー・最新日キャッシュやフォルダ所属は維持されます）`)) {
+        return;
+      }
+      const now = Date.now();
+      const targetIdSet = new Set();
+      targets.forEach((ch) => {
+        const chId = ch.id;
+        targetIdSet.add(chId);
+        assistClearedMap[chId] = now;
+        assistScanByChannel.delete(chId);
+        if (assistAppliedScanMap && assistAppliedScanMap[chId]) delete assistAppliedScanMap[chId];
+        if (assistAiResults && assistAiResults[chId]) delete assistAiResults[chId];
+        if (assistChannelFeatures && assistChannelFeatures[chId]) delete assistChannelFeatures[chId];
+      });
+      assistScanMatches = assistScanMatches.filter(x => !targetIdSet.has(x.channelId));
+      saveAssistClearedMap(true);
+      saveAssistScanResults();
+      saveAssistAiResults();
+      saveAssistChannelFeatures();
+      renderAssistScanResults();
+      showToast(`${targets.length} チャンネルのAI判定・単語データを一括クリアしました`);
     });
   }
 

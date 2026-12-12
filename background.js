@@ -2915,6 +2915,21 @@ function enqueueInsightsWrite(channelId, insight) {
   return __insightsWriteChain;
 }
 
+function enqueueInsightsDelete(channelId) {
+  if (!channelId) return Promise.resolve();
+  __insightsWriteChain = __insightsWriteChain.then(async () => {
+    const latestStore = await chrome.storage.local.get(['tubeFolio_channel_insights']).catch(() => ({}));
+    const latestMap = (latestStore && latestStore.tubeFolio_channel_insights && typeof latestStore.tubeFolio_channel_insights === 'object')
+      ? latestStore.tubeFolio_channel_insights
+      : {};
+    if (Object.prototype.hasOwnProperty.call(latestMap, channelId)) {
+      delete latestMap[channelId];
+      await chrome.storage.local.set({ tubeFolio_channel_insights: latestMap }).catch(() => {});
+    }
+  }).catch(() => {});
+  return __insightsWriteChain;
+}
+
 // =====================================================================
 // 8. YouTube 全体検索 / 登録チャンネル新着フィード / タグストア管理
 // =====================================================================
@@ -3398,6 +3413,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ success: true, insights: (res && res.tubeFolio_channel_insights) || {} });
     }).catch(err => {
       sendResponse({ success: false, insights: {}, error: err.message });
+    });
+    return true;
+  } else if (request.action === 'DELETE_CHANNEL_INSIGHT') {
+    enqueueInsightsDelete(request.channelId).then(() => {
+      sendResponse({ success: true });
+    }).catch(err => {
+      sendResponse({ success: false, error: err && err.message ? err.message : '削除エラー' });
     });
     return true;
   } else if (request.action === 'FETCH_YOUTUBE_PLAYLISTS') {
@@ -4024,31 +4046,88 @@ async function listOllamaModels(endpoint) {
   return { success: true, models };
 }
 
-async function classifyChannelWithOllama({ endpoint, model, channel = {}, folderPaths = [] } = {}) {
-  const base = normalizeOllamaEndpoint(endpoint);
-  const mdl = String(model || '').trim();
-  if (!mdl) return { success: false, error: 'モデルが未選択です' };
-  const paths = Array.isArray(folderPaths) ? folderPaths.filter(Boolean) : [];
-  if (paths.length === 0) return { success: false, error: 'フォルダ一覧が空です' };
+function buildOllamaClassifyPrompts({ channel = {}, folderPaths = [], folderDefs = [], keywordHints = [] } = {}) {
+  const defs = Array.isArray(folderDefs) && folderDefs.length > 0
+    ? folderDefs.filter(d => d && d.path)
+    : (Array.isArray(folderPaths) ? folderPaths.filter(Boolean).map(p => ({ path: p, keywords: [] })) : []);
+  const folderPathLines = defs.map(d => String(d.path));
 
-  const titles = Array.isArray(channel.titles) ? channel.titles.slice(0, 12).join('\n- ') : '';
-  const topWords = Array.isArray(channel.topWords) ? channel.topWords.slice(0, 15).join(', ') : '';
-  const desc = String(channel.description || '').slice(0, 400);
+  const hintLines = (Array.isArray(keywordHints) ? keywordHints : [])
+    .filter(h => h && h.folderPath)
+    .slice(0, 5)
+    .map((h) => {
+      const hits = Array.isArray(h.hits) && h.hits.length > 0 ? ` / 一致語: ${h.hits.join(', ')}` : '';
+      const fKws = Array.isArray(h.folderKeywords) && h.folderKeywords.length > 0
+        ? ` / 登録KW: ${h.folderKeywords.slice(0, 6).join(', ')}`
+        : '';
+      return `- ${h.folderPath}（一致スコア: ${Number(h.score) || 0}${hits}${fKws}）`;
+    });
+  const titles = Array.isArray(channel.titles)
+    ? channel.titles.slice(0, 8).map(t => String(t || '').trim().slice(0, 40)).filter(Boolean).join('\n- ')
+    : '';
+  const topWords = Array.isArray(channel.topWords)
+    ? channel.topWords.slice(0, 10).map(w => String(w || '').trim().slice(0, 18)).filter(Boolean).join(', ')
+    : '';
+  const desc = String(channel.description || '').slice(0, 200);
 
+  // 毎回共通の候補フォルダ一覧を systemPrompt に配置し、Ollama のプロンプトキャッシュを有効活用する
   const systemPrompt = [
     'あなたはYouTubeチャンネルのフォルダ分類アシスタントです。',
-    '与えられたチャンネル情報に最も合うフォルダを、候補フォルダ一覧の中から1つだけ選んでください。',
-    '必ず次のJSON形式のみで回答してください: {"folder":"候補一覧から完全一致するフォルダパス1つ（該当なしなら未分類）","reason":"日本語で30文字以内の短い理由"}'
+    'チャンネルのタグ・説明欄・動画タイトル・登録補助キーワードの一致ヒントを総合的に精査し、最も合うフォルダを候補フォルダ一覧から1つだけ選んでください。',
+    '既存のどのフォルダにも当てはまらない場合は、無理に既存フォルダへ押し込まず、新しく作成すべき簡潔な日本語フォルダ名（1〜10文字程度、既存親フォルダの下に置く場合は「既存親名/新フォルダ名」）を提案してください。',
+    '分類の確信度を表す0〜100の整数スコア（score）も算出してください（80〜100: 強く一致、50〜79: 有力、0〜49: 確信度低め）。',
+    '必ず次のJSON形式のみで回答してください:',
+    '・既存: {"folder":"候補一覧から完全一致するフォルダパス1つ","newFolder":false,"score":85,"reason":"日本語で30文字以内の短い理由"}',
+    '・新規: {"folder":"新しいフォルダ名（または既存親名/新フォルダ名）","newFolder":true,"score":70,"reason":"日本語で30文字以内の短い理由"}',
+    `\n【候補フォルダ一覧】\n${folderPathLines.join('\n')}`
   ].join('\n');
 
   const userPrompt = [
-    `【候補フォルダ一覧】\n${paths.join('\n')}`,
-    `\n【チャンネル情報】`,
+    hintLines.length > 0 ? `【登録補助キーワード一致ヒント（有力候補）】\n${hintLines.join('\n')}` : '',
+    `【チャンネル情報】`,
     `チャンネル名: ${channel.title || ''}`,
     desc ? `説明欄: ${desc}` : '',
     topWords ? `頻出単語: ${topWords}` : '',
     titles ? `最近の動画:\n- ${titles}` : ''
   ].filter(Boolean).join('\n');
+
+  return { systemPrompt, userPrompt };
+}
+
+async function readOllamaHttpError(resp) {
+  const raw = await resp.text().catch(() => '');
+  let detail = raw;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.error === 'string') detail = parsed.error;
+  } catch (_) {}
+  const clean = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return clean ? `Ollama HTTP ${resp.status}: ${clean}` : `Ollama HTTP ${resp.status}`;
+}
+
+function parseOllamaClassifyJson(content) {
+  const raw = String(content || '').trim();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (_) {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) {
+      try { parsed = JSON.parse(m[0]); } catch (__) {}
+    }
+  }
+  return (parsed && typeof parsed === 'object') ? parsed : null;
+}
+
+async function classifyChannelWithOllama({ endpoint, model, channel = {}, folderPaths = [], folderDefs = [], keywordHints = [] } = {}) {
+  const base = normalizeOllamaEndpoint(endpoint);
+  const mdl = String(model || '').trim();
+  if (!mdl) return { success: false, error: 'モデルが未選択です' };
+  const paths = Array.isArray(folderPaths) ? folderPaths.filter(Boolean) : [];
+  const defs = Array.isArray(folderDefs) ? folderDefs.filter(d => d && d.path) : [];
+  if (defs.length === 0 && paths.length === 0) return { success: false, error: 'フォルダ一覧が空です' };
+
+  const { systemPrompt, userPrompt } = buildOllamaClassifyPrompts({ channel, folderPaths: paths, folderDefs: defs, keywordHints });
 
   const resp = await fetch(`${base}/api/chat`, {
     method: 'POST',
@@ -4057,7 +4136,7 @@ async function classifyChannelWithOllama({ endpoint, model, channel = {}, folder
       model: mdl,
       stream: false,
       format: 'json',
-      options: { temperature: 0.1 },
+      options: { temperature: 0.1, num_ctx: 4096 },
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
@@ -4065,28 +4144,208 @@ async function classifyChannelWithOllama({ endpoint, model, channel = {}, folder
     })
   });
   if (!resp.ok) {
-    return { success: false, error: `Ollama HTTP ${resp.status}` };
+    return { success: false, error: await readOllamaHttpError(resp) };
   }
   const data = await resp.json();
-  const content = String(data?.message?.content || '').trim();
-  let parsed = null;
-  try {
-    parsed = JSON.parse(content);
-  } catch (_) {
-    const m = content.match(/\{[\s\S]*\}/);
-    if (m) {
-      try { parsed = JSON.parse(m[0]); } catch (__) {}
-    }
-  }
-  if (!parsed || typeof parsed !== 'object') {
+  const parsed = parseOllamaClassifyJson(data?.message?.content);
+  if (!parsed) {
     return { success: false, error: 'JSON応答の解析に失敗しました' };
   }
   return {
     success: true,
     folder: String(parsed.folder || '').trim(),
+    newFolder: Boolean(parsed.newFolder),
+    score: Math.min(100, Math.max(0, Math.round(Number(parsed.score) || 0))),
     reason: String(parsed.reason || '').trim()
   };
 }
+
+async function classifyChannelWithOllamaStream({ endpoint, model, channel = {}, folderPaths = [], folderDefs = [], keywordHints = [] } = {}, onEvent = null, signal = null) {
+  const base = normalizeOllamaEndpoint(endpoint);
+  const mdl = String(model || '').trim();
+  if (!mdl) return { success: false, error: 'モデルが未選択です' };
+  const paths = Array.isArray(folderPaths) ? folderPaths.filter(Boolean) : [];
+  const defs = Array.isArray(folderDefs) ? folderDefs.filter(d => d && d.path) : [];
+  if (defs.length === 0 && paths.length === 0) return { success: false, error: 'フォルダ一覧が空です' };
+
+  const { systemPrompt, userPrompt } = buildOllamaClassifyPrompts({ channel, folderPaths: paths, folderDefs: defs, keywordHints });
+  if (typeof onEvent === 'function') {
+    onEvent({ type: 'prompt', systemPrompt, userPrompt });
+  }
+
+  const resp = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      model: mdl,
+      stream: true,
+      format: 'json',
+      options: { temperature: 0.1, num_ctx: 4096 },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ]
+    })
+  });
+  if (!resp.ok) {
+    return { success: false, error: await readOllamaHttpError(resp) };
+  }
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    return { success: false, error: 'ストリーミング応答を読み取れません' };
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullThinking = '';
+  let fullContent = '';
+  let evalCount = 0;
+  let promptEvalCount = 0;
+  let evalDuration = 0;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let obj = null;
+      try {
+        obj = JSON.parse(trimmed);
+      } catch (_) {
+        continue;
+      }
+      const thinkingDelta = String(obj?.message?.thinking || '');
+      const contentDelta = String(obj?.message?.content || '');
+      if (thinkingDelta || contentDelta) {
+        fullThinking += thinkingDelta;
+        fullContent += contentDelta;
+        if (typeof onEvent === 'function') {
+          onEvent({
+            type: 'delta',
+            thinkingDelta,
+            contentDelta,
+            thinkingLength: fullThinking.length,
+            contentLength: fullContent.length
+          });
+        }
+      }
+      if (obj?.done) {
+        evalCount = Number(obj.eval_count) || 0;
+        promptEvalCount = Number(obj.prompt_eval_count) || 0;
+        evalDuration = Number(obj.eval_duration) || 0;
+      }
+    }
+  }
+  if (buffer.trim()) {
+    try {
+      const obj = JSON.parse(buffer.trim());
+      const thinkingDelta = String(obj?.message?.thinking || '');
+      const contentDelta = String(obj?.message?.content || '');
+      if (thinkingDelta || contentDelta) {
+        fullThinking += thinkingDelta;
+        fullContent += contentDelta;
+        if (typeof onEvent === 'function') {
+          onEvent({
+            type: 'delta',
+            thinkingDelta,
+            contentDelta,
+            thinkingLength: fullThinking.length,
+            contentLength: fullContent.length
+          });
+        }
+      }
+      if (obj?.done) {
+        evalCount = Number(obj.eval_count) || evalCount;
+        promptEvalCount = Number(obj.prompt_eval_count) || promptEvalCount;
+        evalDuration = Number(obj.eval_duration) || evalDuration;
+      }
+    } catch (_) {}
+  }
+
+  const tokensPerSec = (evalCount && evalDuration)
+    ? Number((evalCount / (evalDuration / 1e9)).toFixed(1))
+    : null;
+  const parsed = parseOllamaClassifyJson(fullContent);
+  if (!parsed) {
+    return {
+      success: false,
+      error: 'JSON応答の解析に失敗しました',
+      thinking: fullThinking,
+      rawContent: fullContent
+    };
+  }
+  return {
+    success: true,
+    folder: String(parsed.folder || '').trim(),
+    newFolder: Boolean(parsed.newFolder),
+    score: Math.min(100, Math.max(0, Math.round(Number(parsed.score) || 0))),
+    reason: String(parsed.reason || '').trim(),
+    thinking: fullThinking,
+    rawContent: fullContent,
+    stats: { evalCount, promptEvalCount, tokensPerSec }
+  };
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (!port || port.name !== 'ollama_classify_stream') return;
+  let aborted = false;
+  const controller = new AbortController();
+  let keepAliveTimer = null;
+
+  const stopKeepAlive = () => {
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  port.onDisconnect.addListener(() => {
+    aborted = true;
+    stopKeepAlive();
+    try { controller.abort(); } catch (_) {}
+  });
+
+  port.onMessage.addListener((msg) => {
+    if (!msg || msg.action !== 'START') return;
+    stopKeepAlive();
+    keepAliveTimer = setInterval(() => {
+      if (aborted) { stopKeepAlive(); return; }
+      try { port.postMessage({ type: 'ping' }); } catch (_) { stopKeepAlive(); }
+    }, 15000);
+
+    classifyChannelWithOllamaStream(
+      msg,
+      (ev) => {
+        if (!aborted) {
+          try { port.postMessage(ev); } catch (_) {}
+        }
+      },
+      controller.signal
+    ).then((res) => {
+      stopKeepAlive();
+      if (!aborted) {
+        try { port.postMessage({ type: 'result', ...res }); } catch (_) {}
+      }
+    }).catch((err) => {
+      stopKeepAlive();
+      if (aborted) return;
+      const isAbort = err && err.name === 'AbortError';
+      try {
+        port.postMessage({
+          type: 'result',
+          success: false,
+          aborted: isAbort,
+          error: isAbort ? '中断されました' : (err?.message || '通信エラー')
+        });
+      } catch (_) {}
+    });
+  });
+});
 
 // =====================================================================
 // Google Drive (appDataFolder) 同期エンジン
@@ -4510,20 +4769,39 @@ function normalizeSyncData(raw) {
     assistChannelFeatures: src.assistChannelFeatures && typeof src.assistChannelFeatures === 'object' && !Array.isArray(src.assistChannelFeatures) ? src.assistChannelFeatures : {},
     assistScanResults: src.assistScanResults && typeof src.assistScanResults === 'object' && !Array.isArray(src.assistScanResults) ? src.assistScanResults : {},
     assistAiResults: src.assistAiResults && typeof src.assistAiResults === 'object' && !Array.isArray(src.assistAiResults) ? src.assistAiResults : {},
+    assistClearedMap: src.assistClearedMap && typeof src.assistClearedMap === 'object' && !Array.isArray(src.assistClearedMap) ? src.assistClearedMap : {},
     tagStore: src.tagStore && typeof src.tagStore === 'object' ? normalizeTagStore(src.tagStore) : null,
     channelInsights: src.channelInsights && typeof src.channelInsights === 'object' && !Array.isArray(src.channelInsights) ? src.channelInsights : {},
     generalSettings: src.generalSettings && typeof src.generalSettings === 'object' ? src.generalSettings : null
   };
 }
 
-function mergeChannelInsights(insA, insB) {
+function mergeAssistClearedMap(mapA, mapB) {
+  const out = {};
+  const applyMap = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    Object.entries(src).forEach(([cid, ts]) => {
+      const t = Number(ts) || 0;
+      if (!cid || t <= 0) return;
+      if (!out[cid] || t > out[cid]) out[cid] = t;
+    });
+  };
+  applyMap(mapA);
+  applyMap(mapB);
+  return out;
+}
+
+function mergeChannelInsights(insA, insB, clearedMap = null) {
   const out = {};
   const applyMap = (src) => {
     if (!src || typeof src !== 'object' || Array.isArray(src)) return;
     Object.entries(src).forEach(([cid, val]) => {
       if (!cid || !val || typeof val !== 'object') return;
+      const t = Number(val.fetchedAt) || 0;
+      const clearedAt = clearedMap ? (Number(clearedMap[cid]) || 0) : 0;
+      if (clearedAt > 0 && t <= clearedAt) return;
       const cur = out[cid];
-      if (!cur || (Number(val.fetchedAt) || 0) >= (Number(cur.fetchedAt) || 0)) {
+      if (!cur || t >= (Number(cur.fetchedAt) || 0)) {
         out[cid] = val;
       }
     });
@@ -4533,14 +4811,16 @@ function mergeChannelInsights(insA, insB) {
   return out;
 }
 
-function mergeAssistChannelFeatures(mapA, mapB) {
+function mergeAssistChannelFeatures(mapA, mapB, clearedMap = null) {
   const out = {};
   const applyMap = (src) => {
     if (!src || typeof src !== 'object' || Array.isArray(src)) return;
     Object.entries(src).forEach(([cid, val]) => {
       if (!cid || !val || typeof val !== 'object') return;
-      const cur = out[cid];
       const valTime = Number(val.updatedAt) || 0;
+      const clearedAt = clearedMap ? (Number(clearedMap[cid]) || 0) : 0;
+      if (clearedAt > 0 && valTime <= clearedAt) return;
+      const cur = out[cid];
       const curTime = Number(cur && cur.updatedAt) || 0;
       const valWords = Array.isArray(val.topWords) ? val.topWords.length : 0;
       const curWords = Array.isArray(cur && cur.topWords) ? cur.topWords.length : 0;
@@ -4554,14 +4834,17 @@ function mergeAssistChannelFeatures(mapA, mapB) {
   return out;
 }
 
-function mergeAssistScanResults(mapA, mapB) {
+function mergeAssistScanResults(mapA, mapB, clearedMap = null) {
   const out = {};
   const applyMap = (src) => {
     if (!src || typeof src !== 'object' || Array.isArray(src)) return;
     Object.entries(src).forEach(([cid, val]) => {
       if (!cid || !val || typeof val !== 'object') return;
+      const t = Number(val.updatedAt) || 0;
+      const clearedAt = clearedMap ? (Number(clearedMap[cid]) || 0) : 0;
+      if (clearedAt > 0 && t <= clearedAt) return;
       const cur = out[cid];
-      if (!cur || (Number(val.updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+      if (!cur || t >= (Number(cur.updatedAt) || 0)) {
         out[cid] = val;
       }
     });
@@ -4571,14 +4854,17 @@ function mergeAssistScanResults(mapA, mapB) {
   return out;
 }
 
-function mergeAssistAiResults(mapA, mapB) {
+function mergeAssistAiResults(mapA, mapB, clearedMap = null) {
   const out = {};
   const applyMap = (src) => {
     if (!src || typeof src !== 'object' || Array.isArray(src)) return;
     Object.entries(src).forEach(([cid, val]) => {
       if (!cid || !val || typeof val !== 'object') return;
+      const t = Number(val.evaluatedAt) || 0;
+      const clearedAt = clearedMap ? (Number(clearedMap[cid]) || 0) : 0;
+      if (clearedAt > 0 && t <= clearedAt) return;
       const cur = out[cid];
-      if (!cur || (Number(val.evaluatedAt) || 0) >= (Number(cur.evaluatedAt) || 0)) {
+      if (!cur || t >= (Number(cur.evaluatedAt) || 0)) {
         out[cid] = val;
       }
     });
@@ -4717,7 +5003,7 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
   });
 
   // 通知チャンネル・キーワード・通知設定・通知履歴のマージ
-  const mergedNotifyChannelIds = Array.from(new Set([...local.notifyChannelIds, ...remote.notifyChannelIds]));
+  const mergedNotifyChannelIds = Array.isArray(local.notifyChannelIds) ? local.notifyChannelIds : (Array.isArray(remote.notifyChannelIds) ? remote.notifyChannelIds : []);
   const mergedNotifyKeywords = Array.from(new Set([...local.notifyKeywords, ...remote.notifyKeywords]));
   const mergedNotifySettings = local.notifySettings || remote.notifySettings || { enabled: true, intervalMinutes: 10 };
 
@@ -4747,7 +5033,7 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
     mergedAssistSettings = {
       enabled: local.assistSettings ? !!local.assistSettings.enabled : !!(remote.assistSettings && remote.assistSettings.enabled),
       folderKeywords: mergedFk,
-      lockedChannelIds: Array.from(new Set([...lLocked, ...rLocked])),
+      lockedChannelIds: local.assistSettings ? lLocked : rLocked,
       autoLockOnManualMove: local.assistSettings ? (local.assistSettings.autoLockOnManualMove !== false) : (remote.assistSettings ? (remote.assistSettings.autoLockOnManualMove !== false) : true),
       defaultMode: (local.assistSettings && local.assistSettings.defaultMode === 'add') || (remote.assistSettings && remote.assistSettings.defaultMode === 'add') ? 'add' : 'move'
     };
@@ -4759,6 +5045,7 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
     mergedTagStore = mergeTagStores(local.tagStore, remote.tagStore, tagPreferSide);
   }
 
+  const mergedClearedMap = mergeAssistClearedMap(local.assistClearedMap, remote.assistClearedMap);
   return {
     folders: mergedFolders,
     folderIcons: mergedFolderIcons,
@@ -4771,9 +5058,10 @@ function mergeSyncPayloads(localRaw, remoteRaw, tagPreferSide = 'latest') {
     notifySettings: mergedNotifySettings,
     notificationHistory: mergedNotificationHistory,
     assistSettings: mergedAssistSettings,
-    assistChannelFeatures: mergeAssistChannelFeatures(local.assistChannelFeatures, remote.assistChannelFeatures),
-    assistScanResults: mergeAssistScanResults(local.assistScanResults, remote.assistScanResults),
-    assistAiResults: mergeAssistAiResults(local.assistAiResults, remote.assistAiResults),
+    assistChannelFeatures: mergeAssistChannelFeatures(local.assistChannelFeatures, remote.assistChannelFeatures, mergedClearedMap),
+    assistScanResults: mergeAssistScanResults(local.assistScanResults, remote.assistScanResults, mergedClearedMap),
+    assistAiResults: mergeAssistAiResults(local.assistAiResults, remote.assistAiResults, mergedClearedMap),
+    assistClearedMap: mergedClearedMap,
     tagStore: mergedTagStore,
     channelInsights: mergeChannelInsights(local.channelInsights, remote.channelInsights),
     generalSettings: local.generalSettings || remote.generalSettings || null
@@ -4791,7 +5079,8 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
     return { success: false, skipped: true, reason: 'not_connected' };
   }
 
-  const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
+  const hasExplicitLocal = localData !== undefined;
+  const effectiveLocal = normalizeSyncData(hasExplicitLocal ? localData : snapshot.data);
   const storedTagStore = await getTagStore().catch(() => null);
   if (storedTagStore) {
     effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
@@ -4804,16 +5093,18 @@ async function inspectDriveSyncState({ localData, localUpdatedAt, interactive = 
     'tubeFolio_assist_scan_results',
     'tubeFolio_assist_ai_results'
   ]).catch(() => ({}));
-  const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
-  effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
-    effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
-  }
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
-    effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
-  }
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
-    effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+  if (!hasExplicitLocal) {
+    const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
+    effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
+      effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
+    }
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
+      effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
+    }
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
+      effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+    }
   }
   if (storedInsWrap && Array.isArray(storedInsWrap.tubeFolio_folders)) {
     const storedIcons = (storedInsWrap.tubeFolio_folder_icons && typeof storedInsWrap.tubeFolio_folder_icons === 'object') ? storedInsWrap.tubeFolio_folder_icons : {};
@@ -4930,7 +5221,8 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     return { success: false, skipped: true, reason: 'not_connected' };
   }
 
-  const effectiveLocal = normalizeSyncData(localData !== undefined ? localData : snapshot.data);
+  const hasExplicitLocal = localData !== undefined;
+  const effectiveLocal = normalizeSyncData(hasExplicitLocal ? localData : snapshot.data);
   const storedTagStore = await getTagStore().catch(() => null);
   if (storedTagStore) {
     effectiveLocal.tagStore = mergeTagStores(storedTagStore, effectiveLocal.tagStore, 'local');
@@ -4943,16 +5235,18 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     'tubeFolio_assist_scan_results',
     'tubeFolio_assist_ai_results'
   ]).catch(() => ({}));
-  const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
-  effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
-    effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
-  }
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
-    effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
-  }
-  if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
-    effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+  if (!hasExplicitLocal) {
+    const storedInsights = (storedInsWrap && storedInsWrap.tubeFolio_channel_insights) || {};
+    effectiveLocal.channelInsights = mergeChannelInsights(storedInsights, effectiveLocal.channelInsights);
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_channel_features) {
+      effectiveLocal.assistChannelFeatures = mergeAssistChannelFeatures(storedInsWrap.tubeFolio_assist_channel_features, effectiveLocal.assistChannelFeatures);
+    }
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_scan_results) {
+      effectiveLocal.assistScanResults = mergeAssistScanResults(storedInsWrap.tubeFolio_assist_scan_results, effectiveLocal.assistScanResults);
+    }
+    if (storedInsWrap && storedInsWrap.tubeFolio_assist_ai_results) {
+      effectiveLocal.assistAiResults = mergeAssistAiResults(storedInsWrap.tubeFolio_assist_ai_results, effectiveLocal.assistAiResults);
+    }
   }
   if (storedInsWrap && Array.isArray(storedInsWrap.tubeFolio_folders)) {
     const storedIcons = (storedInsWrap.tubeFolio_folder_icons && typeof storedInsWrap.tubeFolio_folder_icons === 'object') ? storedInsWrap.tubeFolio_folder_icons : {};
@@ -4992,6 +5286,7 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     const mergedAssistFeatures = mergedShared ? mergedShared.assistChannelFeatures : effectiveLocal.assistChannelFeatures;
     const mergedAssistScanResults = mergedShared ? mergedShared.assistScanResults : effectiveLocal.assistScanResults;
     const mergedAssistAiResults = mergedShared ? mergedShared.assistAiResults : effectiveLocal.assistAiResults;
+    const mergedClearedMap = mergedShared ? mergedShared.assistClearedMap : effectiveLocal.assistClearedMap;
     const mergedTags = mergedShared ? mergedShared.tagStore : effectiveLocal.tagStore;
     const mergedInsights = mergedShared ? mergedShared.channelInsights : effectiveLocal.channelInsights;
 
@@ -5001,10 +5296,11 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
     if (mode === 'push') {
       const dataToPush = {
         ...effectiveLocal,
-        assistSettings: mergedAssist,
-        assistChannelFeatures: mergedAssistFeatures,
-        assistScanResults: mergedAssistScanResults,
-        assistAiResults: mergedAssistAiResults,
+        assistSettings: effectiveLocal.assistSettings,
+        assistChannelFeatures: effectiveLocal.assistChannelFeatures,
+        assistScanResults: effectiveLocal.assistScanResults,
+        assistAiResults: effectiveLocal.assistAiResults,
+        assistClearedMap: effectiveLocal.assistClearedMap,
         tagStore: mergedTags,
         channelInsights: mergedInsights
       };
@@ -5017,9 +5313,25 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       fileId = uploaded.id || fileId;
       actionTaken = 'pushed';
       appliedData = dataToPush;
+      const latestMetaWrap = await chrome.storage.local.get([DRIVE_KEYS.META]).catch(() => ({}));
+      const latestMeta = (latestMetaWrap && latestMetaWrap[DRIVE_KEYS.META]) || {};
+      const hasNewerLocalChange = Boolean(
+        latestMeta.localUpdatedAt &&
+        latestMeta.localUpdatedAt !== pushUpdatedAt &&
+        (Date.parse(latestMeta.localUpdatedAt) || 0) > (Date.parse(pushUpdatedAt) || 0)
+      );
       await chrome.storage.local.set({
         [DRIVE_KEYS.SNAPSHOT]: { updatedAt: pushUpdatedAt, data: dataToPush },
-        [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: pushUpdatedAt, localUpdatedAt: pushUpdatedAt, dirty: false, deviceId, lastError: '' }
+        [DRIVE_KEYS.META]: {
+          ...meta,
+          fileId,
+          lastSyncAt: nowIso,
+          remoteUpdatedAt: pushUpdatedAt,
+          localUpdatedAt: hasNewerLocalChange ? latestMeta.localUpdatedAt : pushUpdatedAt,
+          dirty: hasNewerLocalChange,
+          deviceId,
+          lastError: ''
+        }
       });
     } else if (mode === 'pull') {
       if (!remoteData) {
@@ -5027,19 +5339,11 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       }
       const dataToApply = {
         ...remoteData,
-        assistSettings: mergedAssist,
-        assistChannelFeatures: mergedAssistFeatures,
-        assistScanResults: mergedAssistScanResults,
-        assistAiResults: mergedAssistAiResults,
         tagStore: mergedTags,
         channelInsights: mergedInsights
       };
-      const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
-        JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
-        Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
-        Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
-        Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
-        Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
+      const needsDriveUpdate = JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
+        Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length;
       if (needsDriveUpdate) {
         const uploaded = await driveUploadSyncFile(token, fileId, {
           version: 1,
@@ -5093,10 +5397,6 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       if (!remoteData || isSyncDataEmpty(remoteData)) {
         const dataToPush = {
           ...effectiveLocal,
-          assistSettings: mergedAssist,
-          assistChannelFeatures: mergedAssistFeatures,
-          assistScanResults: mergedAssistScanResults,
-          assistAiResults: mergedAssistAiResults,
           tagStore: mergedTags,
           channelInsights: mergedInsights
         };
@@ -5118,10 +5418,6 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       } else if (isSyncDataEmpty(effectiveLocal)) {
         const dataToApply = {
           ...remoteData,
-          assistSettings: mergedAssist,
-          assistChannelFeatures: mergedAssistFeatures,
-          assistScanResults: mergedAssistScanResults,
-          assistAiResults: mergedAssistAiResults,
           tagStore: mergedTags,
           channelInsights: mergedInsights
         };
@@ -5168,19 +5464,11 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
           } else {
             const dataToApply = {
               ...remoteData,
-              assistSettings: mergedAssist,
-              assistChannelFeatures: mergedAssistFeatures,
-              assistScanResults: mergedAssistScanResults,
-              assistAiResults: mergedAssistAiResults,
               tagStore: mergedTags,
               channelInsights: mergedInsights
             };
-            const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
-              JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
-              Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
-              Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
-              Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
-              Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
+            const needsDriveUpdate = JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
+              Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length;
             const latestMetaWrap = await chrome.storage.local.get([DRIVE_KEYS.META]).catch(() => ({}));
             const latestMeta = (latestMetaWrap && latestMetaWrap[DRIVE_KEYS.META]) || {};
             if (latestMeta.localUpdatedAt && latestMeta.localUpdatedAt !== startLocalUpdatedAt) {
@@ -5206,10 +5494,6 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
         } else if (localTime > remoteTime + 1000) {
           const dataToPush = {
             ...effectiveLocal,
-            assistSettings: mergedAssist,
-            assistChannelFeatures: mergedAssistFeatures,
-            assistScanResults: mergedAssistScanResults,
-            assistAiResults: mergedAssistAiResults,
             tagStore: mergedTags,
             channelInsights: mergedInsights
           };
@@ -5227,25 +5511,13 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
             [DRIVE_KEYS.META]: { ...meta, fileId, lastSyncAt: nowIso, remoteUpdatedAt: effectiveLocalUpdatedAt, localUpdatedAt: effectiveLocalUpdatedAt, dirty: false, deviceId, lastError: '' }
           });
         } else {
-          const needsDriveUpdate = JSON.stringify(remoteData.assistSettings) !== JSON.stringify(mergedAssist) ||
-            JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
-            Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
-            Object.keys(remoteData.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
-            Object.keys(remoteData.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
-            Object.keys(remoteData.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
-          const needsLocalApply = JSON.stringify(effectiveLocal.assistSettings) !== JSON.stringify(mergedAssist) ||
-            JSON.stringify(effectiveLocal.tagStore) !== JSON.stringify(mergedTags) ||
-            Object.keys(effectiveLocal.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length ||
-            Object.keys(effectiveLocal.assistChannelFeatures || {}).length !== Object.keys(mergedAssistFeatures || {}).length ||
-            Object.keys(effectiveLocal.assistScanResults || {}).length !== Object.keys(mergedAssistScanResults || {}).length ||
-            Object.keys(effectiveLocal.assistAiResults || {}).length !== Object.keys(mergedAssistAiResults || {}).length;
+          const needsDriveUpdate = JSON.stringify(remoteData.tagStore) !== JSON.stringify(mergedTags) ||
+            Object.keys(remoteData.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length;
+          const needsLocalApply = JSON.stringify(effectiveLocal.tagStore) !== JSON.stringify(mergedTags) ||
+            Object.keys(effectiveLocal.channelInsights || {}).length !== Object.keys(mergedInsights || {}).length;
           if (needsDriveUpdate || needsLocalApply) {
             const mergedPayloadData = {
               ...effectiveLocal,
-              assistSettings: mergedAssist,
-              assistChannelFeatures: mergedAssistFeatures,
-              assistScanResults: mergedAssistScanResults,
-              assistAiResults: mergedAssistAiResults,
               tagStore: mergedTags,
               channelInsights: mergedInsights
             };
@@ -5279,20 +5551,29 @@ async function performDriveSync({ mode = 'auto', localData, localUpdatedAt, inte
       }
     }
 
+    const finalInsights = mergedInsights;
+    const finalAssistFeatures = appliedData ? appliedData.assistChannelFeatures : null;
+    const finalAssistScanResults = appliedData ? appliedData.assistScanResults : null;
+    const finalAssistAiResults = appliedData ? appliedData.assistAiResults : null;
+    const finalClearedMap = appliedData ? appliedData.assistClearedMap : null;
+
     if (mergedTags && typeof mergedTags === 'object') {
       await chrome.storage.local.set({ [TAG_STORE_KEY]: mergedTags }).catch(() => {});
     }
-    if (mergedInsights && typeof mergedInsights === 'object') {
-      await chrome.storage.local.set({ tubeFolio_channel_insights: mergedInsights }).catch(() => {});
+    if (finalInsights && typeof finalInsights === 'object') {
+      await chrome.storage.local.set({ tubeFolio_channel_insights: finalInsights }).catch(() => {});
     }
-    if (mergedAssistFeatures && typeof mergedAssistFeatures === 'object') {
-      await chrome.storage.local.set({ tubeFolio_assist_channel_features: mergedAssistFeatures }).catch(() => {});
+    if (finalAssistFeatures && typeof finalAssistFeatures === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_channel_features: finalAssistFeatures }).catch(() => {});
     }
-    if (mergedAssistScanResults && typeof mergedAssistScanResults === 'object') {
-      await chrome.storage.local.set({ tubeFolio_assist_scan_results: mergedAssistScanResults }).catch(() => {});
+    if (finalAssistScanResults && typeof finalAssistScanResults === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_scan_results: finalAssistScanResults }).catch(() => {});
     }
-    if (mergedAssistAiResults && typeof mergedAssistAiResults === 'object') {
-      await chrome.storage.local.set({ tubeFolio_assist_ai_results: mergedAssistAiResults }).catch(() => {});
+    if (finalAssistAiResults && typeof finalAssistAiResults === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_ai_results: finalAssistAiResults }).catch(() => {});
+    }
+    if (finalClearedMap && typeof finalClearedMap === 'object') {
+      await chrome.storage.local.set({ tubeFolio_assist_cleared_map: finalClearedMap }).catch(() => {});
     }
 
     return {
